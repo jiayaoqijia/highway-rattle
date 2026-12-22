@@ -29,6 +29,7 @@ By Nick Babcock, under the [MIT](licenses/highway/LICENSE-MIT) license.
 | Files | Follow |
 |:--|:--|
 | `highway/specs/Highway.antt`, `highway/src/words.rt` | The steps of its portable code, `src/portable.rs`: the update, the zipper merge, the padding of the rest, the permutation and the reductions |
+| `highway/src/vector.rt` | Its AVX2 code, `src/x86/avx.rs` and `src/x86/v4x64u.rs`: the state as four vectors of four words, the multiplication of the lanes' low halves, and the zipper merge as one shuffle of bytes with its mask |
 | `highway/src/hasher.rt` | The names and signatures of `HighwayHasher`, `HighwayBuildHasher`, `Key` and the methods of the trait `HighwayHash` |
 | `tests/vector_test/src/published.rs` | The examples of its README |
 

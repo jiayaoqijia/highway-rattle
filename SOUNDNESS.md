@@ -15,6 +15,9 @@ has the details.
   message: `write-append` in [`Lemmas.antt`](highway/specs/Lemmas.antt) proves that.
 - `finalize64`, `finalize128` and `finalize256` take the bytes that are left through `remainder`, then 4, 6 or 10
   permutations, and give `out64`, `out128` or `out256`. `hash64`, `hash128` and `hash256` append and then finalize.
+- The packets and the permutations go through vectors of four words, and their contracts are the same `update` of
+  the definition. `zippered` in [`Highway.antt`](highway/specs/Highway.antt) is the zipper merge of both pairs, and
+  [`Lanes.antt`](highway/proofs/Lanes.antt) proves that the shuffle of bytes in the code gives it.
 - `Default` is a hasher with the key of zeros, and `Clone` gives an equal hasher.
 - The impls of `std::hash::Hasher` and `BuildHasher` give the standard library's contracts a real state: the state and
   the bytes kept as one number, and a step that is `write`. `finish` gives `finalize64` of a copy, and the hasher stays
@@ -40,7 +43,7 @@ A program of yours that uses the library needs its own build, and gets its own p
 | Is the hash good, or hard to attack? | No claim. HighwayHash is meant to be hard to attack when the key is secret, but nothing here proves that |
 | Does the time depend on the key or the message? | Nothing is proved about time. Don't count on it being constant |
 | Does it behave as the Rust crate does? | 18,140 cases give the same results. The contracts say nothing of the crate |
-| `checkpoint`, `from_checkpoint`, `io::Write`, the SIMD hashers | Not here |
+| `checkpoint`, `from_checkpoint`, `io::Write`, the crate's hashers for SSE, NEON and WebAssembly | Not here |
 | Is it fast? | [Benchmarks](README.md#benchmarks), and nothing is proved |
 | Can a program run out of memory or stack? | Nothing. Either one ends the program, and the theorem allows that |
 

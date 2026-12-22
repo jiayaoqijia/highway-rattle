@@ -4,7 +4,8 @@
 
 //! The hasher, which takes a message in pieces, its key, and the builder for maps.
 
-use crate::words::{packets, permute, put, reduce, remainder};
+use crate::vector::{packets, permute};
+use crate::words::{put, reduce, remainder};
 use std::hash::{BuildHasher, Hasher};
 use std::marker::Model;
 

@@ -49,10 +49,13 @@
 > every key and message isn't proved. Nothing is proved about how hard the hash is to attack either.
 
 > [!IMPORTANT]
-> **What is only tested, and not proved:** that the definition here is HighwayHash. It is written from the Rust crate's
-> portable code, and the tests compare it with the crate, with the examples of its README and with the first results
-> of the reference code's tests. **It is about ten times slower than the crate**, which uses AVX2 on this machine; see
-> [Benchmarks](#benchmarks).
+> **Proved:** every hash and every write gives what the definition here says, for every key and message, and the
+> packets go through vectors of four words as in the crate's AVX2 code. **Only tested:** that the definition is
+> HighwayHash. It is written from the Rust crate's portable code, and the tests compare it with the crate, with the
+> examples of its README and with the first results of the reference code's tests. **Missing:** the crate's code for
+> SSE, NEON and WebAssembly, `checkpoint` and `io::Write`. **Limits:** nothing is proved about time, the hasher's
+> state isn't erased when it is dropped, and **it is about 2.3 times slower than the crate** on long messages and two to
+> three times slower on short ones; see [Benchmarks](#benchmarks).
 
 HighwayHash is a keyed hash by Jyrki Alakuijala, Bill Cox and Jan Wassenberg. It takes a key of 256 bits and gives a
 hash of 64, 128 or 256 bits. Its state is 16 words, and each packet of 32 bytes goes in through additions,
@@ -78,11 +81,11 @@ assert!(hasher.finalize128() == [0xbb00_7d24_62e7_7f3c, 0x2245_08f9_16b3_991f]);
 | Nothing reads or writes memory that it shouldn't, and no call panics | **Proved**, for every input |
 | It gives the same results as the Rust crate, in 18,140 cases, and the seven published results | **Tested** |
 | It takes the same time for every key | **No claim** |
-| It is as fast as the Rust crate | **No**: about 10 times slower than its AVX2 code, and 1.5 times faster than its portable code |
+| It is as fast as the Rust crate | **No**: about 2.3 times slower than its AVX2 code on long messages, and 7 times faster than its portable code |
 
 **Related work.** Google's [highwayhash](https://github.com/google/highwayhash) is the reference code, in C++, with code
-for each kind of vector unit. The Rust crate follows it. This port has the crate's interface and proofs, but only
-scalar code.
+for each kind of vector unit. The Rust crate follows it. This port has the crate's interface and proofs, and does whole
+packets on vectors of four words.
 
 ## Features
 
@@ -90,6 +93,8 @@ scalar code.
   `finalize256`, `hash64`, `hash128` and `hash256`, and `HighwayBuildHasher` for maps.
 - **Proved from a definition** of about 170 lines, whose parts have the names of the crate's.
 - **Real contracts for `std::hash::Hasher`**, so a proof about a key in a map can say which number it hashes to.
+- **Packets on vectors.** The state stays in four `u64x4` over all the packets of one `append`, and the zipper merge
+  is one shuffle of bytes, proved equal to the definition's masks and shifts byte by byte.
 - **No `unsafe`.**
 
 ## Quickstart
@@ -109,7 +114,6 @@ bazel build //...
 bazel run //example
 
 # Write the test cases with the Rust crate, and replay them with the proved program
-mkdir -p tests/vectors
 (cd tests/oracle && cargo run --release -- ../vectors/highway.txt)
 bazel run //tests/vector_test -- $PWD/tests/vectors/highway.txt
 
@@ -234,11 +238,13 @@ Lines, without comments and blank ones:
 
 | Code | Contracts and specification | Proofs |
 |--:|--:|--:|
-| 329 | 211 | 550 |
+| 384 | 224 | 1,134 |
 
 The largest part of the proofs is on `append`: a piece that fits in the buffer, one that fills it first, and one that
 finds it empty, each with the lemma that packets after the first `k` are those of the bytes after them. The steps on
-the state are long but plain, and `cc` joins their facts.
+the state are long but plain, and `cc` joins their facts. The vector code takes the other large part: one lemma for
+each byte of the zipper merge shows that the shuffle gives the definition's masks and shifts, 16 in all, and each
+step on a vector comes to its four lanes through the contracts of Rattle's `Simd`.
 
 ## Design
 
@@ -256,9 +262,12 @@ flowchart LR
     class out done
 ```
 
-The code follows the crate's portable hasher: the state is an array of 16 words, an update is straight-line code on
-it, and a buffer of 32 bytes keeps what a piece leaves. A piece that fills the buffer first sends it through, then the
-packets of the piece go straight from the slice.
+The hasher keeps its state as an array of 16 words, and a buffer of 32 bytes for what a piece leaves. A piece that
+fills the buffer first sends it through, then the packets of the piece go straight from the slice. Whole packets and
+the permutations go through [`vector.rt`](highway/src/vector.rt), as in the crate's AVX2 code: the state is four
+`u64x4`, loaded once and kept over all the packets of one `append`. The multiplications of 32 by 32 bits take the
+lanes' low halves and `>> 32`, and the zipper merge is one `swizzle` of the 32 bytes that stays inside each half of
+16. The bytes after the packets go through the crate's portable steps, in [`words.rt`](highway/src/words.rt).
 
 ## API
 
@@ -270,8 +279,9 @@ packets of the piece go straight from the slice.
 
 ### What is missing
 
-- The code for vector units: `AvxHash`, `SseHash`, `NeonHash`, `WasmHash`, and the choice between them at run time.
-- `PortableHash` by that name. `HighwayHasher` here is that code.
+- `AvxHash`, `SseHash`, `NeonHash`, `WasmHash` and `PortableHash` by those names, and the choice between them at run
+  time. `HighwayHasher` here is the one hasher, with vectors of four words for the packets. Rattle builds for
+  x86-64-v3 processors, which have AVX2.
 - The trait `HighwayHash`. Its methods are methods of `HighwayHasher`.
 - `checkpoint` and `from_checkpoint`, `io::Write`, `Debug`, and `Key`'s conversions.
 
@@ -331,7 +341,7 @@ The same program checks the three results in the crate's README and the first fo
 Google's reference code. The [quickstart](#quickstart) has the commands.
 
 <details>
-<summary><b>Fifteen planted bugs, and the build refused each of them</b></summary>
+<summary><b>Twenty-four planted bugs, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time. For each,
 the build's log shows a goal that stays open, or a proof that fails over a value, not only a name that went missing:
@@ -341,22 +351,30 @@ the build's log shows a goal that stays open, or a proof that fails over a value
 - `append` keeps a piece that just fills the buffer, and doesn't hash it
 - `append` takes the tail from the wrong place
 - the rest is left out when it is one byte
+- `finalize64` does three permutations
+- `finalize64` adds word 5 where it should add word 4
+- `finalize128` takes word 6 where it should take word 7
+- `finalize256` gives its halves swapped
 - `hash64` appends nothing
 - `hash128` appends nothing
 - `hash256` appends the data twice
 - `Default` has the key of ones
+- `Hasher::finish` gives the lower word of 128 bits
 - `zipper_low` shifts by 8 where it should shift by 16
 - `zipper_high` shifts a mask by one byte too few
 - a word is read with the bytes in the other order
-- one packet too few goes through the state
 - `reduce` doesn't mask a3
 - the high half of a word turns the other way
+- the shuffle of the vector zipper takes one byte from the wrong place
+- the vector update takes the low half of v0 where it should take the high one
+- the vector packet starts one byte late
+- one packet too few goes through the vectors
+- the vector permutation takes the words of v0 in the wrong order
 
-Ten more were refused, but only because a written proof no longer joins the definition. Its `cc` doesn't join
-the terms, or it cites a fact about another word. These are a lane to the wrong word and a wrong half in `update`, the
-order of the words in `permute`, the size in `remainder`, the middle byte of the padding, three permutations or the
-wrong word in `finalize64`, a wrong word in `finalize128`, the halves of `finalize256` swapped, and `Hasher::write`
-appending twice. Five were refused only because a name went missing, and aren't counted.
+For nine of them, those of `finalize64`, `finalize128`, `finalize256`, `Hasher::finish` and the vector code, the proof
+written by hand for that goal no longer fits the code, so it was removed for the bug, and the log shows the goal that
+is left. Two more were refused, but only because a written proof no longer joins the definition: the middle byte of
+the padding, and the size in `remainder`. They aren't counted.
 
 </details>
 
@@ -367,21 +385,21 @@ code at run time on this machine, so the last column, with AVX2 for the whole pr
 
 | What | This crate | Rust | Rust with AVX2 |
 |:--|--:|--:|--:|
-| `hash64`, 8 bytes | 208 ns | 52.7 ns | 48.3 ns |
-| `hash64`, 64 bytes | 233 ns | 49.9 ns | 44.7 ns |
-| `hash64`, 1 KiB | 1.29 µs | 131 ns | 144 ns |
-| `hash64`, 1 MiB | 1.17 ms | 106 µs | 120 µs |
-| `hash256`, 1 KiB | 1.50 µs | 157 ns | 170 ns |
-| `append`, 100 bytes | 120 ns | 26.4 ns | 30.7 ns |
-| `Hasher`, write 8 bytes and `finish` | 215 ns | 52.5 ns | 47.2 ns |
+| `hash64`, 8 bytes | 102 ns | 47.8 ns | 38.8 ns |
+| `hash64`, 64 bytes | 67.5 ns | 38.9 ns | 27.8 ns |
+| `hash64`, 1 KiB | 281 ns | 131 ns | 126 ns |
+| `hash64`, 1 MiB | 234 µs | 102 µs | 109 µs |
+| `hash256`, 1 KiB | 330 ns | 153 ns | 151 ns |
+| `append`, 100 bytes | 28.1 ns | 23.6 ns | 24.7 ns |
+| `Hasher`, write 8 bytes and `finish` | 111 ns | 41.4 ns | 38.6 ns |
 
-**This port is about ten times slower than the crate.** It hashes a long message at about 0.9 GB/s, and the crate at
-about 10 GB/s. The crate does each packet with a few AVX2 instructions on four words at once, and the zipper merge is
-one byte shuffle. This port has only scalar code, as the crate's `PortableHash` does, and it is about 1.5 times faster
-than that: 1.75 ms for 1 MiB and 319 ns for 8 bytes. A vector update would need proofs that a byte shuffle is the
-definition's masks and shifts, which aren't written yet.
+**This port is about 2.3 times slower than the crate on long messages, and two to three times slower on short ones.** It
+hashes a long message at about 4.5 GB/s, and the crate at about 10 GB/s. Both do each packet on four words at once,
+with the zipper merge as one byte shuffle. Where the rest of the time goes isn't measured. The crate's `PortableHash`
+takes 1.75 ms for 1 MiB, so this port is about 7 times faster than that. Before the vector code, this port took
+1.17 ms for 1 MiB.
 
-These are the best of 9 runs, three times, on a shared cloud machine that was busy (Intel Xeon at 2.2 GHz), so small
+These are the best of 5 runs, on a shared cloud machine that was busy (Intel Xeon at 2.2 GHz), so small
 differences mean little. `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source, and
 `cargo run --release --features portable` times `PortableHash`.
 
@@ -392,9 +410,10 @@ differences mean little. `bazel run //bench` and `cargo run --release` in `bench
 HighwayHash is meant for that, with a secret random key. But nothing here proves how hard it is to attack, or that
 the time doesn't depend on the key, and nobody has audited this code.
 
-### Why is it so much slower than the crate?
+### Why is it slower than the crate?
 
-The crate uses AVX2 when the processor has it. This port has only the portable code, which is proved. See
+Both do the packets on vectors of four words. The crate writes them with AVX2 intrinsics by hand, and this port with
+Rattle's `Simd` types under proved contracts. Where the difference comes from isn't measured. See
 [Benchmarks](#benchmarks).
 
 ### Is it ready for production?

@@ -1,0 +1,102 @@
+// Copyright 2026 The highway-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The update on four words at once, in vectors of four lanes: v0, v1, mul0 and mul1 each in one vector. The zipper
+//! merge is one shuffle of bytes inside each half of a vector.
+
+use std::simd::{ToBytes, u64x4, u8x32};
+
+/// `zipper_low` and `zipper_high` of each pair of lanes, as one shuffle of the bytes.
+#[inline(always)]
+fn zipper(x: u64x4) -> u64x4
+    ensures { result ≡ specs.zippered x }
+{
+    let bytes: u8x32 = x.to_le_bytes();
+    u64x4::from_le_bytes(bytes.swizzle([
+        3, 12, 2, 5, 14, 1, 15, 0, 11, 4, 10, 13, 9, 6, 8, 7, 19, 28, 18, 21, 30, 17, 31, 16, 27, 20, 26, 29, 25, 22, 24,
+        23,
+    ]))
+}
+
+/// `update` with these four words, on the state in four vectors
+#[inline(always)]
+fn update(v0: &mut u64x4, v1: &mut u64x4, mul0: &mut u64x4, mul1: &mut u64x4, lanes: u64x4)
+    ensures {
+        v0.new ++ v1.new ++ mul0.new ++ mul1.new ≡ specs.update (v0.old ++ v1.old ++ mul0.old ++ mul1.old) lanes
+    }
+{
+    let low = u64x4::splat(0xffff_ffff);
+    let half = u64x4::splat(32);
+    let a = *v1 + lanes + *mul0;
+    let m0 = *mul0 ^ ((a & low) * (*v0 >> half));
+    let b = *v0 + *mul1;
+    let m1 = *mul1 ^ ((b & low) * (a >> half));
+    let c = b + zipper(a);
+    let d = a + zipper(c);
+    *v0 = c;
+    *v1 = d;
+    *mul0 = m0;
+    *mul1 = m1;
+}
+
+/// The four words of the packet at `at`
+#[inline(always)]
+fn packet(bytes: &[u8], at: usize) -> u64x4
+    requires { at + 32 ≤ length bytes.now }
+    ensures { result ≡ specs.lanes at bytes.now }
+{
+    u64x4::from_le_bytes(u8x32::from_slice(bytes.split_at(at).1))
+}
+
+/// The four words of a part of the state
+#[inline(always)]
+fn part(s: &[u64; 16], at: usize) -> u64x4
+    requires { at + 4 ≤ 16 }
+    ensures { result ≡ take 4 (drop at s.now) }
+{
+    u64x4::from_slice(s.as_slice().split_at(at).1)
+}
+
+/// Whole packets, with the state in vectors from the first to the last.
+pub(crate) fn packets(s: &mut [u64; 16], bytes: &[u8], count: usize)
+    requires { 32 * count ≤ length bytes.now }
+    ensures { s.new ≡ specs.hash s.old bytes.now count }
+{
+    let mut v0 = part(s, 0);
+    let mut v1 = part(s, 4);
+    let mut mul0 = part(s, 8);
+    let mut mul1 = part(s, 12);
+    let mut i = 0;
+    while i < count {
+        update(&mut v0, &mut v1, &mut mul0, &mut mul1, packet(bytes, 32 * i));
+        i += 1;
+    }
+    *s = join(v0, v1, mul0, mul1);
+}
+
+/// The state of 16 words again
+#[inline(always)]
+fn join(v0: u64x4, v1: u64x4, mul0: u64x4, mul1: u64x4) -> [u64; 16]
+    ensures { result ≡ v0 ++ v1 ++ mul0 ++ mul1 }
+{
+    let (a, b, c, d) = (v0.to_array(), v1.to_array(), mul0.to_array(), mul1.to_array());
+    [a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], c[0], c[1], c[2], c[3], d[0], d[1], d[2], d[3]]
+}
+
+/// `PermuteAndUpdate`, `count` times, with the state in vectors
+pub(crate) fn permute(s: &mut [u64; 16], count: usize)
+    ensures { s.new ≡ specs.permute count s.old }
+{
+    let mut v0 = part(s, 0);
+    let mut v1 = part(s, 4);
+    let mut mul0 = part(s, 8);
+    let mut mul1 = part(s, 12);
+    let half = u64x4::splat(32);
+    let mut i = 0;
+    while i < count {
+        let turned = v0.swizzle([2, 3, 0, 1]);
+        update(&mut v0, &mut v1, &mut mul0, &mut mul1, (turned << half) | (turned >> half));
+        i += 1;
+    }
+    *s = join(v0, v1, mul0, mul1);
+}

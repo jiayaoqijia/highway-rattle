@@ -94,6 +94,12 @@ zipper_high v1 v0 =
       (shl (bit_and v1 0xff) 48))
       (bit_and v0 0xff00000000000000)
 
+-- Both zipper merges of each pair of words in a vector of four
+abbrev pub zippered : List ℕ → List ℕ
+zippered x =
+    [ zipper_low (at x 1) (at x 0), zipper_high (at x 1) (at x 0), zipper_low (at x 3) (at x 2),
+      zipper_high (at x 3) (at x 2) ]
+
 -- `Update`: the four words and mul0 go into v1, the halves are multiplied into mul0 and mul1, and the zipper merges
 -- mix v1 into v0 and then v0 into v1.
 abbrev pub update : (s lanes : List ℕ) → List ℕ

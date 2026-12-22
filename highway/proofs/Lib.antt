@@ -6,25 +6,29 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Append
+pub mod Zipper
+pub mod Lanes
 pub mod Pieces
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.highway.crate.needs use
-    words-packets-loop-i-init-goal, words-packets-loop-i-preserved-goal, words-permute-loop-i-init-goal,
-    words-permute-loop-i-preserved-goal, words-put-returns-goal, words-update-returns-goal, words-padded-returns-goal,
+    vector-packet-returns-goal, vector-packets-loop-i-init-goal, vector-packets-loop-i-preserved-goal,
+    vector-permute-loop-i-init-goal, vector-permute-loop-i-preserved-goal, vector-update-returns-goal, vector-zipper-returns-goal, words-put-returns-goal, words-update-returns-goal, words-padded-returns-goal,
     words-remainder-returns-goal, hasher-impl-HighwayHasher-finalize64-returns-goal,
     hasher-impl-HighwayHasher-finalize128-returns-goal, hasher-impl-HighwayHasher-finalize256-returns-goal,
     hasher-impl-Hasher-for-HighwayHasher-finish-returns-goal, hasher-impl-Hasher-for-HighwayHasher-write-returns-goal,
     hasher-impl-Default-for-HighwayHasher-default-returns-goal, hasher-impl-HighwayHasher-append-returns-goal,
     hasher-impl-HighwayHasher-append-returns-then-len-kept-goal
 from Rattle.highway.crate.proofs.Pieces use at-of, drop-eight, padded-big, padded-three, padded-whole, put-is
-from Rattle.highway.specs.Highway use hash, lanes, permute, permuted, update
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.highway.specs.Highway use at, hash, lanes, permute, permuted, swap_halves, update
 from Rattle.highway.specs.Highway use paste
 from Rattle.highway.specs.Lemmas use state-write, unpack-pack
+from Rattle.highway.crate.proofs.Lanes use chunk, four, lane-of, lane-splat, lane-zip, shuffled, sixteen, swap-lane, at-front
 from Rattle.highway.crate.proofs.Append use append-filled, append-fits, append-whole
 from Rattle.highway.specs.State use finalize64, held, write
-from native.List use drop, get_or, length, replicate, take
+from native.List use drop, get_or, get_or-append, length, replicate, take
 from std.Logic use inl, inr
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -72,38 +76,6 @@ words-put-returns known =
         known.split_at_mut.ensures.writes_back known.end-value-2.0 known.split_at_mut-2.ensures.rest
         (known.end-value-2.1.0 ∙ known.split_at_mut-2.ensures.writes_back)
         (known.end-value.0 ∙ known.copy_from_slice.ensures.value) known.end-value.1.0
-
-pub words-packets-loop-i-init {𝓁} : words-packets-loop-i-init-goal {𝓁}
-unfolding hash
-words-packets-loop-i-init known = (omega, refl)
-
-pub words-packets-loop-i-preserved {𝓁} : words-packets-loop-i-preserved-goal {𝓁}
-unfolding hash
-words-packets-loop-i-preserved known =
-    let i : ℕ = known.loop-i.i in
-    let next : known.i.result ≡ suc i = omega known.i.is in
-    ( omega (known.i.is, known.loop-i-test.is),
-      known.update_at.ensures.value
-      ∙ ap (λ t. update t (lanes (32 * i) known.args.bytes.now)) known.loop-i.invariant.1
-      ∙ ap (λ k. hash known.args.s.old known.args.bytes.now k) (sym next) )
-
-pub words-permute-loop-i-init {𝓁} : words-permute-loop-i-init-goal {𝓁}
-unfolding permute
-words-permute-loop-i-init known = (omega, refl)
-
-pub words-permute-loop-i-preserved {𝓁} : words-permute-loop-i-preserved-goal {𝓁}
-unfolding permute
-words-permute-loop-i-preserved known =
-    let i : ℕ = known.loop-i.i in
-    let t : List ℕ = known.loop-i.s in
-    let next : known.i.result ≡ suc i = omega known.i.is in
-    let words : known.borrow-update.new ≡ permuted t =
-      known.update.ensures.value
-      ∙ cc (at-of t _ _ known.element-s.is, at-of t _ _ known.element-s-2.is, at-of t _ _ known.element-s-3.is,
-          at-of t _ _ known.element-s-4.is, known.rotate_left.ensures.value, known.rotate_left-2.ensures.value,
-          known.rotate_left-3.ensures.value, known.rotate_left-4.ensures.value) in
-    ( omega (known.i.is, known.loop-i-test.is),
-      words ∙ ap permuted known.loop-i.invariant.1 ∙ ap (λ k. permute k known.args.s.old) (sym next) )
 
 pub words-padded-returns {𝓁} : words-padded-returns-goal {𝓁}
 words-padded-returns known =
@@ -260,3 +232,209 @@ hasher-impl-HighwayHasher-append-returns known =
       ] in
     known.end-self ∙ ap (λ n. held s2 (take (n % 32) buf2)) known.len-kept.ensures.value ∙ mid
     ∙ ap (write piece) (sym fs.is)
+
+pub vector-zipper-returns {𝓁} : vector-zipper-returns-goal {𝓁}
+vector-zipper-returns known =
+    shuffled known.args.x known.to_le_bytes-bytes.result known.from_le_bytes.result
+      known.to_le_bytes-bytes.range-length known.from_le_bytes.range-length known.from_le_bytes.range-lanes
+      known.to_le_bytes-bytes.ensures.value known.from_le_bytes.ensures.value
+pub vector-update-returns {𝓁} : vector-update-returns-goal {𝓁}
+vector-update-returns known =
+    let c = known.add-c.result in
+    let d = known.add-d.result in
+    let m0 = known.bitxor-m0.result in
+    let m1 = known.bitxor-m1.result in
+    let new : known.args.v0.new ++ known.args.v1.new ++ known.args.mul0.new ++ known.args.mul1.new
+        ≡ [ at c 0, at c 1, at c 2, at c 3 ] ++ [ at d 0, at d 1, at d 2, at d 3 ]
+          ++ [ at m0 0, at m0 1, at m0 2, at m0 3 ] ++ [ at m1 0, at m1 1, at m1 2, at m1 3 ] =
+      ap (λ l. l ++ known.args.v1.new ++ known.args.mul0.new ++ known.args.mul1.new)
+        (known.end-v0 ∙ four c known.add-c.range-length)
+      ∙ ap (λ l. [ at c 0, at c 1, at c 2, at c 3 ] ++ l ++ known.args.mul0.new ++ known.args.mul1.new)
+        (known.end-v1 ∙ four d known.add-d.range-length)
+      ∙ ap (λ l. [ at c 0, at c 1, at c 2, at c 3 ] ++ [ at d 0, at d 1, at d 2, at d 3 ] ++ l ++ known.args.mul1.new)
+        (known.end-mul0 ∙ four m0 known.bitxor-m0.range-length)
+      ∙ ap (λ l. [ at c 0, at c 1, at c 2, at c 3 ] ++ [ at d 0, at d 1, at d 2, at d 3 ] ++ [ at m0 0, at m0 1, at m0 2, at m0 3 ] ++ l)
+        (known.end-mul1 ∙ four m1 known.bitxor-m1.range-length) in
+    let v0 = known.args.v0.old in
+    let v1 = known.args.v1.old in
+    let u0 = known.args.mul0.old in
+    let u1 = known.args.mul1.old in
+    let old : v0 ++ v1 ++ u0 ++ u1 ≡ [ at v0 0, at v0 1, at v0 2, at v0 3 ] ++ [ at v1 0, at v1 1, at v1 2, at v1 3 ] ++ [ at u0 0, at u0 1, at u0 2, at u0 3 ] ++ [ at u1 0, at u1 1, at u1 2, at u1 3 ] =
+      cc (four v0 known.ranges.v0-length, four v1 known.ranges.v1-length, four u0 known.ranges.mul0-length,
+        four u1 known.ranges.mul1-length) in
+    new
+    ∙ cc (
+        lane-zip _ _ _ _ known.add.ensures.value known.ranges.v1-length known.ranges.lanes-length 0 omega,
+        lane-zip _ _ _ _ known.add.ensures.value known.ranges.v1-length known.ranges.lanes-length 1 omega,
+        lane-zip _ _ _ _ known.add.ensures.value known.ranges.v1-length known.ranges.lanes-length 2 omega,
+        lane-zip _ _ _ _ known.add.ensures.value known.ranges.v1-length known.ranges.lanes-length 3 omega,
+        lane-zip _ _ _ _ known.add-a.ensures.value known.add.range-length known.ranges.mul0-length 0 omega,
+        lane-zip _ _ _ _ known.add-a.ensures.value known.add.range-length known.ranges.mul0-length 1 omega,
+        lane-zip _ _ _ _ known.add-a.ensures.value known.add.range-length known.ranges.mul0-length 2 omega,
+        lane-zip _ _ _ _ known.add-a.ensures.value known.add.range-length known.ranges.mul0-length 3 omega,
+        lane-zip _ _ _ _ known.bitand.ensures.value known.add-a.range-length known.splat-low.range-length 0 omega,
+        lane-zip _ _ _ _ known.bitand.ensures.value known.add-a.range-length known.splat-low.range-length 1 omega,
+        lane-zip _ _ _ _ known.bitand.ensures.value known.add-a.range-length known.splat-low.range-length 2 omega,
+        lane-zip _ _ _ _ known.bitand.ensures.value known.add-a.range-length known.splat-low.range-length 3 omega,
+        lane-zip _ _ _ _ known.shr.ensures.value known.ranges.v0-length known.splat-half.range-length 0 omega,
+        lane-zip _ _ _ _ known.shr.ensures.value known.ranges.v0-length known.splat-half.range-length 1 omega,
+        lane-zip _ _ _ _ known.shr.ensures.value known.ranges.v0-length known.splat-half.range-length 2 omega,
+        lane-zip _ _ _ _ known.shr.ensures.value known.ranges.v0-length known.splat-half.range-length 3 omega,
+        lane-zip _ _ _ _ known.mul.ensures.value known.bitand.range-length known.shr.range-length 0 omega,
+        lane-zip _ _ _ _ known.mul.ensures.value known.bitand.range-length known.shr.range-length 1 omega,
+        lane-zip _ _ _ _ known.mul.ensures.value known.bitand.range-length known.shr.range-length 2 omega,
+        lane-zip _ _ _ _ known.mul.ensures.value known.bitand.range-length known.shr.range-length 3 omega,
+        lane-zip _ _ _ _ known.bitxor-m0.ensures.value known.ranges.mul0-length known.mul.range-length 0 omega,
+        lane-zip _ _ _ _ known.bitxor-m0.ensures.value known.ranges.mul0-length known.mul.range-length 1 omega,
+        lane-zip _ _ _ _ known.bitxor-m0.ensures.value known.ranges.mul0-length known.mul.range-length 2 omega,
+        lane-zip _ _ _ _ known.bitxor-m0.ensures.value known.ranges.mul0-length known.mul.range-length 3 omega,
+        lane-zip _ _ _ _ known.add-b.ensures.value known.ranges.v0-length known.ranges.mul1-length 0 omega,
+        lane-zip _ _ _ _ known.add-b.ensures.value known.ranges.v0-length known.ranges.mul1-length 1 omega,
+        lane-zip _ _ _ _ known.add-b.ensures.value known.ranges.v0-length known.ranges.mul1-length 2 omega,
+        lane-zip _ _ _ _ known.add-b.ensures.value known.ranges.v0-length known.ranges.mul1-length 3 omega,
+        lane-zip _ _ _ _ known.bitand-2.ensures.value known.add-b.range-length known.splat-low.range-length 0 omega,
+        lane-zip _ _ _ _ known.bitand-2.ensures.value known.add-b.range-length known.splat-low.range-length 1 omega,
+        lane-zip _ _ _ _ known.bitand-2.ensures.value known.add-b.range-length known.splat-low.range-length 2 omega,
+        lane-zip _ _ _ _ known.bitand-2.ensures.value known.add-b.range-length known.splat-low.range-length 3 omega,
+        lane-zip _ _ _ _ known.shr-2.ensures.value known.add-a.range-length known.splat-half.range-length 0 omega,
+        lane-zip _ _ _ _ known.shr-2.ensures.value known.add-a.range-length known.splat-half.range-length 1 omega,
+        lane-zip _ _ _ _ known.shr-2.ensures.value known.add-a.range-length known.splat-half.range-length 2 omega,
+        lane-zip _ _ _ _ known.shr-2.ensures.value known.add-a.range-length known.splat-half.range-length 3 omega,
+        lane-zip _ _ _ _ known.mul-2.ensures.value known.bitand-2.range-length known.shr-2.range-length 0 omega,
+        lane-zip _ _ _ _ known.mul-2.ensures.value known.bitand-2.range-length known.shr-2.range-length 1 omega,
+        lane-zip _ _ _ _ known.mul-2.ensures.value known.bitand-2.range-length known.shr-2.range-length 2 omega,
+        lane-zip _ _ _ _ known.mul-2.ensures.value known.bitand-2.range-length known.shr-2.range-length 3 omega,
+        lane-zip _ _ _ _ known.bitxor-m1.ensures.value known.ranges.mul1-length known.mul-2.range-length 0 omega,
+        lane-zip _ _ _ _ known.bitxor-m1.ensures.value known.ranges.mul1-length known.mul-2.range-length 1 omega,
+        lane-zip _ _ _ _ known.bitxor-m1.ensures.value known.ranges.mul1-length known.mul-2.range-length 2 omega,
+        lane-zip _ _ _ _ known.bitxor-m1.ensures.value known.ranges.mul1-length known.mul-2.range-length 3 omega,
+        lane-zip _ _ _ _ known.add-c.ensures.value known.add-b.range-length known.zipper.range-length 0 omega,
+        lane-zip _ _ _ _ known.add-c.ensures.value known.add-b.range-length known.zipper.range-length 1 omega,
+        lane-zip _ _ _ _ known.add-c.ensures.value known.add-b.range-length known.zipper.range-length 2 omega,
+        lane-zip _ _ _ _ known.add-c.ensures.value known.add-b.range-length known.zipper.range-length 3 omega,
+        lane-zip _ _ _ _ known.add-d.ensures.value known.add-a.range-length known.zipper-2.range-length 0 omega,
+        lane-zip _ _ _ _ known.add-d.ensures.value known.add-a.range-length known.zipper-2.range-length 1 omega,
+        lane-zip _ _ _ _ known.add-d.ensures.value known.add-a.range-length known.zipper-2.range-length 2 omega,
+        lane-zip _ _ _ _ known.add-d.ensures.value known.add-a.range-length known.zipper-2.range-length 3 omega,
+        lane-splat _ _ known.splat-low.ensures.value 0 omega,
+        lane-splat _ _ known.splat-low.ensures.value 1 omega,
+        lane-splat _ _ known.splat-low.ensures.value 2 omega,
+        lane-splat _ _ known.splat-low.ensures.value 3 omega,
+        lane-splat _ _ known.splat-half.ensures.value 0 omega,
+        lane-splat _ _ known.splat-half.ensures.value 1 omega,
+        lane-splat _ _ known.splat-half.ensures.value 2 omega,
+        lane-splat _ _ known.splat-half.ensures.value 3 omega,
+        ap (λ l. at l 0) known.zipper.ensures.value,
+        ap (λ l. at l 1) known.zipper.ensures.value,
+        ap (λ l. at l 2) known.zipper.ensures.value,
+        ap (λ l. at l 3) known.zipper.ensures.value,
+        ap (λ l. at l 0) known.zipper-2.ensures.value,
+        ap (λ l. at l 1) known.zipper-2.ensures.value,
+        ap (λ l. at l 2) known.zipper-2.ensures.value,
+        ap (λ l. at l 3) known.zipper-2.ensures.value)
+    ∙ ap (λ s. update s known.args.lanes) (sym old)
+
+pub vector-packet-returns {𝓁} : vector-packet-returns-goal {𝓁}
+vector-packet-returns known =
+    let r = known.from_le_bytes.result in
+    let b = known.from_slice.result in
+    let bytes = known.args.bytes.now in
+    let start = known.args.at in
+    let whole : b ≡ take 32 (drop start bytes) =
+      known.from_slice.ensures.value ∙ ap (λ l. take 32 l) known.split_at.ensures.rest in
+    let w : (k : ℕ) → k < 4 → at r k ≡ of_little_endian (take 8 (drop (start + 8 * k) bytes)) =
+      λ k lane. lane-of r b known.from_le_bytes.ensures.value k lane (known.from_le_bytes.range-lanes k lane)
+        ∙ ap (λ l. of_little_endian (take 8 (drop (8 * k) l))) whole
+        ∙ ap of_little_endian (chunk (8 * k) start bytes (omega lane)) in
+    let at_n : (n m : ℕ) → n ≡ m → of_little_endian (take 8 (drop n bytes)) ≡ of_little_endian (take 8 (drop m bytes)) =
+      λ n m e. ap (λ q. of_little_endian (take 8 (drop q bytes))) e in
+    four r known.from_le_bytes.range-length
+    ∙ cc (w 0 omega ∙ at_n _ start omega, w 1 omega ∙ at_n _ (start + 8) omega, w 2 omega ∙ at_n _ (start + 16) omega,
+        w 3 omega ∙ at_n _ (start + 24) omega)
+
+pub vector-packets-loop-i-init {𝓁} : vector-packets-loop-i-init-goal {𝓁}
+unfolding hash
+vector-packets-loop-i-init known =
+    ( omega,
+      cc (known.part-v0.ensures.value, known.part-v1.ensures.value, known.part-mul0.ensures.value,
+          known.part-mul1.ensures.value)
+      ∙ sixteen known.args.s.old known.ranges.s-length )
+
+pub vector-packets-loop-i-preserved {𝓁} : vector-packets-loop-i-preserved-goal {𝓁}
+unfolding hash
+vector-packets-loop-i-preserved known =
+    let i : ℕ = known.loop-i.i in
+    let next : known.i.result ≡ suc i = omega known.i.is in
+    ( omega (known.i.is, known.loop-i-test.is),
+      known.update.ensures.value
+      ∙ ap (λ t. update t known.packet.result) known.loop-i.invariant.1
+      ∙ ap (λ l. update (hash known.args.s.old known.args.bytes.now i) l) known.packet.ensures.value
+      ∙ ap (λ k. hash known.args.s.old known.args.bytes.now k) (sym next) )
+
+pub vector-permute-loop-i-init {𝓁} : vector-permute-loop-i-init-goal {𝓁}
+unfolding permute
+vector-permute-loop-i-init known =
+    ( omega,
+      cc (known.part-v0.ensures.value, known.part-v1.ensures.value, known.part-mul0.ensures.value,
+          known.part-mul1.ensures.value)
+      ∙ sixteen known.args.s.old known.ranges.s-length )
+
+pub vector-permute-loop-i-preserved {𝓁} : vector-permute-loop-i-preserved-goal {𝓁}
+unfolding permute
+vector-permute-loop-i-preserved known =
+    let i : ℕ = known.loop-i.i in
+    let v0 = known.loop-i.v0 in
+    let t : List ℕ = v0 ++ known.loop-i.v1 ++ known.loop-i.mul0 ++ known.loop-i.mul1 in
+    let next : known.i.result ≡ suc i = omega known.i.is in
+    let t0 : at known.turned.result 0 ≡ at t 2 =
+      ap (λ l. at l 0) known.turned.is ∙ get_or-append v0 v0 0 2 (omega known.ranges-loop-i.v0-length)
+      ∙ sym (at-front v0 known.loop-i.v1 known.loop-i.mul0 known.loop-i.mul1 2 known.ranges-loop-i.v0-length omega) in
+    let w0 : at known.bitor.result 0 ≡ swap_halves (at t 2) =
+      swap-lane (at known.turned.result 0) (at known.splat-half.result 0) (at known.shl.result 0)
+        (at known.shr.result 0) (at known.bitor.result 0) (known.turned.range-lanes 0 omega)
+        (lane-splat _ _ known.splat-half.ensures.value 0 omega)
+        (lane-zip _ _ _ _ known.shl.ensures.value known.turned.range-length known.splat-half.range-length 0 omega)
+        (lane-zip _ _ _ _ known.shr.ensures.value known.turned.range-length known.splat-half.range-length 0 omega)
+        (lane-zip _ _ _ _ known.bitor.ensures.value known.shl.range-length known.shr.range-length 0 omega)
+      ∙ ap swap_halves t0 in
+    let t1 : at known.turned.result 1 ≡ at t 3 =
+      ap (λ l. at l 1) known.turned.is ∙ get_or-append v0 v0 0 3 (omega known.ranges-loop-i.v0-length)
+      ∙ sym (at-front v0 known.loop-i.v1 known.loop-i.mul0 known.loop-i.mul1 3 known.ranges-loop-i.v0-length omega) in
+    let w1 : at known.bitor.result 1 ≡ swap_halves (at t 3) =
+      swap-lane (at known.turned.result 1) (at known.splat-half.result 1) (at known.shl.result 1)
+        (at known.shr.result 1) (at known.bitor.result 1) (known.turned.range-lanes 1 omega)
+        (lane-splat _ _ known.splat-half.ensures.value 1 omega)
+        (lane-zip _ _ _ _ known.shl.ensures.value known.turned.range-length known.splat-half.range-length 1 omega)
+        (lane-zip _ _ _ _ known.shr.ensures.value known.turned.range-length known.splat-half.range-length 1 omega)
+        (lane-zip _ _ _ _ known.bitor.ensures.value known.shl.range-length known.shr.range-length 1 omega)
+      ∙ ap swap_halves t1 in
+    let t2 : at known.turned.result 2 ≡ at t 0 =
+      ap (λ l. at l 2) known.turned.is ∙ get_or-append v0 v0 0 0 (omega known.ranges-loop-i.v0-length)
+      ∙ sym (at-front v0 known.loop-i.v1 known.loop-i.mul0 known.loop-i.mul1 0 known.ranges-loop-i.v0-length omega) in
+    let w2 : at known.bitor.result 2 ≡ swap_halves (at t 0) =
+      swap-lane (at known.turned.result 2) (at known.splat-half.result 2) (at known.shl.result 2)
+        (at known.shr.result 2) (at known.bitor.result 2) (known.turned.range-lanes 2 omega)
+        (lane-splat _ _ known.splat-half.ensures.value 2 omega)
+        (lane-zip _ _ _ _ known.shl.ensures.value known.turned.range-length known.splat-half.range-length 2 omega)
+        (lane-zip _ _ _ _ known.shr.ensures.value known.turned.range-length known.splat-half.range-length 2 omega)
+        (lane-zip _ _ _ _ known.bitor.ensures.value known.shl.range-length known.shr.range-length 2 omega)
+      ∙ ap swap_halves t2 in
+    let t3 : at known.turned.result 3 ≡ at t 1 =
+      ap (λ l. at l 3) known.turned.is ∙ get_or-append v0 v0 0 1 (omega known.ranges-loop-i.v0-length)
+      ∙ sym (at-front v0 known.loop-i.v1 known.loop-i.mul0 known.loop-i.mul1 1 known.ranges-loop-i.v0-length omega) in
+    let w3 : at known.bitor.result 3 ≡ swap_halves (at t 1) =
+      swap-lane (at known.turned.result 3) (at known.splat-half.result 3) (at known.shl.result 3)
+        (at known.shr.result 3) (at known.bitor.result 3) (known.turned.range-lanes 3 omega)
+        (lane-splat _ _ known.splat-half.ensures.value 3 omega)
+        (lane-zip _ _ _ _ known.shl.ensures.value known.turned.range-length known.splat-half.range-length 3 omega)
+        (lane-zip _ _ _ _ known.shr.ensures.value known.turned.range-length known.splat-half.range-length 3 omega)
+        (lane-zip _ _ _ _ known.bitor.ensures.value known.shl.range-length known.shr.range-length 3 omega)
+      ∙ ap swap_halves t3 in
+    let turn : known.bitor.result
+        ≡ [ swap_halves (at t 2), swap_halves (at t 3), swap_halves (at t 0), swap_halves (at t 1) ] =
+      four known.bitor.result known.bitor.range-length ∙ cc (w0, w1, w2, w3) in
+    ( omega (known.i.is, known.loop-i-test.is),
+      known.update.ensures.value
+      ∙ ap (λ l. update t l) turn
+      ∙ ap permuted known.loop-i.invariant.1
+      ∙ ap (λ k. permute k known.args.s.old) (sym next) )

@@ -17,7 +17,7 @@ Before you use it, know what it doesn't give:
 - **The definition follows the crate's portable code.** It is tested against the crate and the reference code's first
   results, but no standard defines HighwayHash.
 - **Not here:** `checkpoint`, `from_checkpoint`, `io::Write`, the trait `HighwayHash`, and the hashers that use SSE,
-  AVX2, NEON or WebAssembly by name. `append`, `finalize64` and the others are methods of `HighwayHasher` itself.
+  AVX2, NEON or WebAssembly by name. `HighwayHasher` does the packets on vectors of four words, as the AVX2 one does. `append`, `finalize64` and the others are methods of `HighwayHasher` itself.
 - This is research code that nobody has audited.
 
 ## Set up

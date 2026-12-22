@@ -6,18 +6,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌-◌, ◌≤◌
-from Rattle.highway.crate.given use words-packets-given, words-permute-given
+from Rattle.highway.crate.given use vector-packets-given, vector-permute-given
+from std.List use ◌++◌
 from Rattle.highway.specs.Highway use hash, permute
 from std.Path use ◌≡◌
 
-abbrev pub words-packets {𝓁} : words-packets-given {𝓁, _}
-words-packets = record {
-  loop-i = λ now. (now.i ≤ now.count) × (now.s.old ≡ hash now.args.s.old now.bytes.now now.i);
+abbrev pub vector-packets {𝓁} : vector-packets-given {𝓁, _}
+vector-packets = record {
+  loop-i = λ now.
+    (now.i ≤ now.count) × (now.v0 ++ now.v1 ++ now.mul0 ++ now.mul1 ≡ hash now.args.s.old now.bytes.now now.i);
   loop-i-measure = λ now. now.count - now.i;
 }
 
-abbrev pub words-permute {𝓁} : words-permute-given {𝓁, _}
-words-permute = record {
-  loop-i = λ now. (now.i ≤ now.count) × (now.s.old ≡ permute now.i now.args.s.old);
+abbrev pub vector-permute {𝓁} : vector-permute-given {𝓁, _}
+vector-permute = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.v0 ++ now.v1 ++ now.mul0 ++ now.mul1 ≡ permute now.i now.args.s.old);
   loop-i-measure = λ now. now.count - now.i;
 }

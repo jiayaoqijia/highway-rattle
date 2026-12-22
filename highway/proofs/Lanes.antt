@@ -1,0 +1,237 @@
+-- Copyright 2026 The highway-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Vectors of four words, their bytes, and the zipper merge as a shuffle of those bytes.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.core.specs.Numbers.Simd use HasBytes
+from Rattle.highway.crate.proofs.Zipper use
+    byte, high-0, high-1, high-2, high-3, high-4, high-5, high-6, high-7, low-0, low-1, low-2, low-3, low-4, low-5,
+    low-6, low-7
+from Rattle.highway.specs.Highway use at, shl, shr, swap_halves, zipper_high, zipper_low, zippered
+from native.Bits use bit_and-le_right, bit_or-lt-two-pow, mul-two-pow-bit_or
+from native.List use drop, drop-drop, drop-take, get_or, get_or-append, get_or-drop, get_or-take, length, length-append, replicate, take,
+    take-take
+from native.Nat use div-div-eq-div-mul, min-eq_left, pow-add
+from std.List use List, [], map, zip_with, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Byte `t` of the bytes of a number, the lowest first
+pub byte-at : (c n t : ℕ) → t < c → get_or (little_endian c n) t 0 ≡ byte n t
+byte-at zero n t below = absurd omega
+byte-at (suc c) n zero below = omega
+byte-at (suc c) n (suc t) below =
+    let power : 256 * 2 ^ (8 * t) ≡ 2 ^ (8 * suc t) =
+      let e : 8 * suc t ≡ 8 + 8 * t = omega in
+      sym (pow-add 2 8 (8 * t)) ∙ ap (λ k. 2 ^ k) (sym e) in
+    byte-at c (n / 256) t omega
+    ∙ ap (λ m. m % 2 ^ 8) (div-div-eq-div-mul n 256 (2 ^ (8 * t)) ∙ ap (λ d. n / d) power)
+
+-- The bytes of a number make it again.
+pub bytes-back : (c n : ℕ) → n < 2 ^ (8 * c) → of_little_endian (little_endian c n) ≡ n
+bytes-back zero n small = omega
+bytes-back (suc c) n small =
+    let power : 2 ^ (8 * suc c) ≡ 256 * 2 ^ (8 * c) =
+      let e : 8 * suc c ≡ 8 + 8 * c = omega in ap (λ k. 2 ^ k) e ∙ pow-add 2 8 (8 * c) in
+    let rest : of_little_endian (little_endian c (n / 256)) ≡ n / 256 = bytes-back c (n / 256) (omega (power, small)) in
+    omega rest
+
+-- A word is its eight bytes.
+pub word-bytes : (z : ℕ) → z < 2 ^ 64 → z ≡ of_little_endian [ byte z 0, byte z 1, byte z 2, byte z 3, byte z 4, byte z 5, byte z 6, byte z 7 ]
+word-bytes z small =
+    let e0 : z % 256 ≡ byte z 0 = omega in
+    let e1 : z / 256 % 256 ≡ byte z 1 = omega in
+    let e2 : z / 256 / 256 % 256 ≡ byte z 2 = omega in
+    let e3 : z / 256 / 256 / 256 % 256 ≡ byte z 3 = omega in
+    let e4 : z / 256 / 256 / 256 / 256 % 256 ≡ byte z 4 = omega in
+    let e5 : z / 256 / 256 / 256 / 256 / 256 % 256 ≡ byte z 5 = omega in
+    let e6 : z / 256 / 256 / 256 / 256 / 256 / 256 % 256 ≡ byte z 6 = omega in
+    let e7 : z / 256 / 256 / 256 / 256 / 256 / 256 / 256 % 256 ≡ byte z 7 = omega in
+    let all : little_endian 8 z ≡ [ byte z 0, byte z 1, byte z 2, byte z 3, byte z 4, byte z 5, byte z 6, byte z 7 ] =
+      cc (e0, e1, e2, e3, e4, e5, e6, e7) in
+    sym (bytes-back 8 z small) ∙ ap of_little_endian all
+
+-- A vector of four lanes
+pub four : (v : List ℕ) → length v ≡ 4 → v ≡ [ at v 0, at v 1, at v 2, at v 3 ]
+four [] size = absurd omega
+four (a ∷ []) size = absurd omega
+four (a ∷ b ∷ []) size = absurd omega
+four (a ∷ b ∷ c ∷ []) size = absurd omega
+four (a ∷ b ∷ c ∷ d ∷ []) size = refl
+four (a ∷ b ∷ c ∷ d ∷ e ∷ rest) size = absurd omega
+
+-- Both zipper merges stay below 2 ^ 64.
+or-small : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → bit_or a b < 2 ^ 64
+or-small a b p q = bit_or-lt-two-pow 64 a b p q
+
+and-small : (a m : ℕ) → m < 2 ^ 64 → bit_and a m < 2 ^ 64
+and-small a m p = omega (bit_and-le_right a m)
+
+pub low-small : (v1 v0 : ℕ) → zipper_low v1 v0 < 2 ^ 64
+low-small v1 v0 =
+    let t1 = or-small _ _ (and-small v0 0xff000000 omega) (and-small v1 0xff00000000 omega) in
+    let t2 = or-small _ _ (and-small v0 0xff0000000000 omega) (and-small v1 0xff000000000000 omega) in
+    let s1 : shr (bit_or (bit_and v0 0xff000000) (bit_and v1 0xff00000000)) 24 < 2 ^ 64 = omega t1 in
+    let s2 : shr (bit_or (bit_and v0 0xff0000000000) (bit_and v1 0xff000000000000)) 16 < 2 ^ 64 = omega t2 in
+    let s3 : bit_and v0 0xff0000 < 2 ^ 64 = and-small v0 0xff0000 omega in
+    let s4 : shl (bit_and v0 0xff00) 32 < 2 ^ 64 = omega in
+    let s5 : shr (bit_and v1 0xff00000000000000) 8 < 2 ^ 64 = omega (and-small v1 0xff00000000000000 omega) in
+    let s6 : shl v0 56 < 2 ^ 64 = omega in
+    or-small _ _ (or-small _ _ (or-small _ _ (or-small _ _ (or-small _ _ s1 s2) s3) s4) s5) s6
+
+pub high-small : (v1 v0 : ℕ) → zipper_high v1 v0 < 2 ^ 64
+high-small v1 v0 =
+    let t1 = or-small _ _ (and-small v1 0xff000000 omega) (and-small v0 0xff00000000 omega) in
+    let s1 : shr (bit_or (bit_and v1 0xff000000) (bit_and v0 0xff00000000)) 24 < 2 ^ 64 = omega t1 in
+    let s2 : bit_and v1 0xff0000 < 2 ^ 64 = and-small v1 0xff0000 omega in
+    let s3 : shr (bit_and v1 0xff0000000000) 16 < 2 ^ 64 = omega (and-small v1 0xff0000000000 omega) in
+    let s4 : shl (bit_and v1 0xff00) 24 < 2 ^ 64 = omega in
+    let s5 : shr (bit_and v0 0xff000000000000) 8 < 2 ^ 64 = omega (and-small v0 0xff000000000000 omega) in
+    let s6 : shl (bit_and v1 0xff) 48 < 2 ^ 64 = omega in
+    let s7 : bit_and v0 0xff00000000000000 < 2 ^ 64 = and-small v0 0xff00000000000000 omega in
+    or-small _ _ (or-small _ _ (or-small _ _ (or-small _ _ (or-small _ _ (or-small _ _ s1 s2) s3) s4) s5) s6) s7
+
+-- The zipper merges of a pair as bytes of the pair
+pub low-bytes : (v1 v0 : ℕ) → zipper_low v1 v0
+    ≡ of_little_endian [ byte v0 3, byte v1 4, byte v0 2, byte v0 5, byte v1 6, byte v0 1, byte v1 7, byte v0 0 ]
+low-bytes v1 v0 =
+    let z = zipper_low v1 v0 in
+    let same : [ byte z 0, byte z 1, byte z 2, byte z 3, byte z 4, byte z 5, byte z 6, byte z 7 ]
+        ≡ [ byte v0 3, byte v1 4, byte v0 2, byte v0 5, byte v1 6, byte v0 1, byte v1 7, byte v0 0 ] =
+      cc (low-0 v1 v0, low-1 v1 v0, low-2 v1 v0, low-3 v1 v0, low-4 v1 v0, low-5 v1 v0, low-6 v1 v0, low-7 v1 v0) in
+    word-bytes z (low-small v1 v0) ∙ ap of_little_endian same
+
+pub high-bytes : (v1 v0 : ℕ) → zipper_high v1 v0
+    ≡ of_little_endian [ byte v1 3, byte v0 4, byte v1 2, byte v1 5, byte v1 1, byte v0 6, byte v1 0, byte v0 7 ]
+high-bytes v1 v0 =
+    let z = zipper_high v1 v0 in
+    let same : [ byte z 0, byte z 1, byte z 2, byte z 3, byte z 4, byte z 5, byte z 6, byte z 7 ]
+        ≡ [ byte v1 3, byte v0 4, byte v1 2, byte v1 5, byte v1 1, byte v0 6, byte v1 0, byte v0 7 ] =
+      cc (high-0 v1 v0, high-1 v1 v0, high-2 v1 v0, high-3 v1 v0, high-4 v1 v0, high-5 v1 v0, high-6 v1 v0,
+        high-7 v1 v0) in
+    word-bytes z (high-small v1 v0) ∙ ap of_little_endian same
+
+-- ---- The zipper in the code
+
+-- Byte `t` of lane `m`, in the bytes of a vector, which are there twice
+pick : (x b : List ℕ) → length b ≡ 32 → HasBytes 8 4 x b → (m t : ℕ) → m < 4 → t < 8
+    → get_or (b ++ b) (8 * m + t) 0 ≡ byte (at x m) t
+pick x b size has m t lane small =
+    get_or-append b b 0 (8 * m + t) (omega size)
+    ∙ sym (get_or-drop (8 * m) b t 0)
+    ∙ sym (get_or-take 8 (drop (8 * m) b) t 0 small)
+    ∙ ap (λ l. get_or l t 0) (has m lane)
+    ∙ byte-at 8 (at x m) t small
+
+-- A lane of a vector from its bytes
+pub lane-of : (r bytes : List ℕ) → HasBytes 8 4 r bytes → (k : ℕ) → k < 4 → at r k < 2 ^ 64
+    → at r k ≡ of_little_endian (take 8 (drop (8 * k) bytes))
+lane-of r bytes has k lane small = sym (bytes-back 8 (at r k) small) ∙ ap of_little_endian (sym (has k lane))
+
+-- The order of the bytes in `zipper`
+abbrev pub zip_order : List ℕ
+zip_order = [ 3, 12, 2, 5, 14, 1, 15, 0, 11, 4, 10, 13, 9, 6, 8, 7, 19, 28, 18, 21, 30, 17, 31, 16, 27, 20, 26, 29, 25, 22, 24, 23 ]
+
+pub shuffled : (x b r : List ℕ) → length b ≡ 32 → length r ≡ 4 → ((k : ℕ) → k < 4 → at r k < 2 ^ 64)
+    → HasBytes 8 4 x b → HasBytes 8 4 r (map (λ i. get_or (b ++ b) i 0) zip_order)
+    → r ≡ zippered x
+shuffled x b r size four_lanes small has_x has_r =
+    let p = pick x b size has_x in
+    let B = map (λ i. get_or (b ++ b) i 0) zip_order in
+    let l0 : at r 0 ≡ zipper_low (at x 1) (at x 0) =
+      lane-of r B has_r 0 omega (small 0 omega)
+      ∙ cc (p 0 3 omega omega, p 1 4 omega omega, p 0 2 omega omega, p 0 5 omega omega, p 1 6 omega omega,
+          p 0 1 omega omega, p 1 7 omega omega, p 0 0 omega omega)
+      ∙ sym (low-bytes (at x 1) (at x 0)) in
+    let l1 : at r 1 ≡ zipper_high (at x 1) (at x 0) =
+      lane-of r B has_r 1 omega (small 1 omega)
+      ∙ cc (p 1 3 omega omega, p 0 4 omega omega, p 1 2 omega omega, p 1 5 omega omega, p 1 1 omega omega,
+          p 0 6 omega omega, p 1 0 omega omega, p 0 7 omega omega)
+      ∙ sym (high-bytes (at x 1) (at x 0)) in
+    let l2 : at r 2 ≡ zipper_low (at x 3) (at x 2) =
+      lane-of r B has_r 2 omega (small 2 omega)
+      ∙ cc (p 2 3 omega omega, p 3 4 omega omega, p 2 2 omega omega, p 2 5 omega omega, p 3 6 omega omega,
+          p 2 1 omega omega, p 3 7 omega omega, p 2 0 omega omega)
+      ∙ sym (low-bytes (at x 3) (at x 2)) in
+    let l3 : at r 3 ≡ zipper_high (at x 3) (at x 2) =
+      lane-of r B has_r 3 omega (small 3 omega)
+      ∙ cc (p 3 3 omega omega, p 2 4 omega omega, p 3 2 omega omega, p 3 5 omega omega, p 3 1 omega omega,
+          p 2 6 omega omega, p 3 0 omega omega, p 2 7 omega omega)
+      ∙ sym (high-bytes (at x 3) (at x 2)) in
+    four r four_lanes ∙ cc (l0, l1, l2, l3)
+
+-- ---- Operations lane by lane
+
+each4 : (P : ℕ → Type 0) → P 0 → P 1 → P 2 → P 3 → (i : ℕ) → i < 4 → P i
+each4 P p0 p1 p2 p3 zero _ = p0
+each4 P p0 p1 p2 p3 (suc zero) _ = p1
+each4 P p0 p1 p2 p3 (suc (suc zero)) _ = p2
+each4 P p0 p1 p2 p3 (suc (suc (suc zero))) _ = p3
+each4 P p0 p1 p2 p3 (suc (suc (suc (suc i)))) below = absurd omega
+
+-- Lane `i` of an operation on two vectors of four lanes
+pub lane-zip : (f : ℕ → ℕ → ℕ) (a b r : List ℕ) → r ≡ zip_with f a b → length a ≡ 4 → length b ≡ 4
+    → (i : ℕ) → i < 4 → at r i ≡ f (at a i) (at b i)
+unfolding zip_with
+lane-zip f a b r is la lb =
+    let whole : r ≡ [ f (at a 0) (at b 0), f (at a 1) (at b 1), f (at a 2) (at b 2), f (at a 3) (at b 3) ] =
+      is ∙ ap (λ x. zip_with f x b) (four a la) ∙ ap (λ y. zip_with f [ at a 0, at a 1, at a 2, at a 3 ] y) (four b lb) in
+    each4 (λ i. at r i ≡ f (at a i) (at b i))
+      (ap (λ l. at l 0) whole) (ap (λ l. at l 1) whole) (ap (λ l. at l 2) whole) (ap (λ l. at l 3) whole)
+
+-- Lane `i` of a vector with one value in each lane
+pub lane-splat : (v : ℕ) (r : List ℕ) → r ≡ replicate 4 v → (i : ℕ) → i < 4 → at r i ≡ v
+unfolding replicate
+lane-splat v r is =
+    each4 (λ i. at r i ≡ v) (ap (λ l. at l 0) is) (ap (λ l. at l 1) is) (ap (λ l. at l 2) is) (ap (λ l. at l 3) is)
+
+-- ---- Bytes of a packet, and the state in four vectors
+
+pub chunk : (k start : ℕ) (l : List ℕ) → k + 8 ≤ 32
+    → take 8 (drop k (take 32 (drop start l))) ≡ take 8 (drop (start + k) l)
+chunk k start l fits =
+    ap (λ m. take 8 m) (drop-take k 32 (drop start l))
+    ∙ take-take 8 (32 - k) (drop k (drop start l))
+    ∙ ap (λ n. take n (drop k (drop start l))) (min-eq_left {n = 8} {m = 32 - k} (omega fits))
+    ∙ ap (λ m. take 8 m) (drop-drop k start l)
+
+pub sixteen : (s : List ℕ) → length s ≡ 16
+    → take 4 (drop 0 s) ++ take 4 (drop 4 s) ++ take 4 (drop 8 s) ++ take 4 (drop 12 s) ≡ s
+sixteen [] size = absurd omega
+sixteen (x0 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ x10 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ x10 ∷ x11 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ x10 ∷ x11 ∷ x12 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ x10 ∷ x11 ∷ x12 ∷ x13 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ x10 ∷ x11 ∷ x12 ∷ x13 ∷ x14 ∷ []) size = absurd omega
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ x10 ∷ x11 ∷ x12 ∷ x13 ∷ x14 ∷ x15 ∷ []) size = refl
+sixteen (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ x7 ∷ x8 ∷ x9 ∷ x10 ∷ x11 ∷ x12 ∷ x13 ∷ x14 ∷ x15 ∷ x16 ∷ rest) size = absurd omega
+
+-- The halves of a word swapped, as the code does it
+pub swap-lane : (x h a b c : ℕ) → x < 2 ^ 64 → h ≡ 32 → a ≡ x * 2 ^ (h % 64) % 2 ^ 64 → b ≡ x / 2 ^ (h % 64)
+    → c ≡ bit_or a b
+    → c ≡ swap_halves x
+swap-lane x h a b c small half pa pb pc =
+    let e : c ≡ bit_or (x * 2 ^ (32 % 64) % 2 ^ 64) (x / 2 ^ (32 % 64)) = cc in
+    let low : x * 2 ^ 32 % 2 ^ 64 ≡ x % 2 ^ 32 * 2 ^ 32 = omega in
+    let high : x / 2 ^ 32 < 2 ^ 32 = omega in
+    e ∙ ap (λ y. bit_or y (x / 2 ^ 32)) low ∙ mul-two-pow-bit_or 32 (x % 2 ^ 32) (x / 2 ^ 32) high ∙ omega
+
+-- A lane of the first of four vectors in a row
+pub at-front : (a b c d : List ℕ) (j : ℕ) → length a ≡ 4 → j < 4 → at (a ++ b ++ c ++ d) j ≡ at a j
+at-front a b c d j la lt =
+    let l1 = length-append a b in
+    let l2 = length-append (a ++ b) c in
+    get_or-append (a ++ b ++ c) d 0 j (omega (l1, l2))
+    ∙ get_or-append (a ++ b) c 0 j (omega l1)
+    ∙ get_or-append a b 0 j (omega)

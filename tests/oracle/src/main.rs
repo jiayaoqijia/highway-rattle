@@ -25,6 +25,9 @@ use std::io::Write;
 
 fn main() {
     let path = std::env::args().nth(1).expect("the file to write");
+    if let Some(folder) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(folder).unwrap();
+    }
     let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
     let mut random = bytes::Random { state: 20261223 };
 

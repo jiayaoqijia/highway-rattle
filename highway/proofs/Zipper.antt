@@ -1,0 +1,242 @@
+-- Copyright 2026 The highway-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The zipper merge as a shuffle of bytes: each byte of `zipper_low` and `zipper_high` is a byte of the pair. Each is
+-- proved digit by digit, for its eight digits.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.highway.specs.Highway use shl, shr, zipper_high, zipper_low
+from native.Bits use digit_laws, eq_of_test_bit-eq_of_lt, test_bit
+from native.Nat use div-div-eq-div-mul, pow-add
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Byte `t` of a number
+abbrev pub byte : (x t : ℕ) → ℕ
+byte x t = x / 2 ^ (8 * t) % 2 ^ 8
+
+-- Eight cases
+each8 : (P : ℕ → Type 0) → P 0 → P 1 → P 2 → P 3 → P 4 → P 5 → P 6 → P 7 → (i : ℕ) → i < 8 → P i
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 zero _ = p0
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc zero) _ = p1
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc zero)) _ = p2
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc zero))) _ = p3
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc zero)))) _ = p4
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc zero))))) _ = p5
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc zero)))))) _ = p6
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = p7
+each8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc (suc (suc i)))))))) below = absurd omega
+
+-- Two bytes are equal if their eight digits are.
+same_byte : (x y : ℕ) → ((i : ℕ) → i < 8 → test_bit (x % 2 ^ 8) i ≡ test_bit (y % 2 ^ 8) i) → x % 2 ^ 8 ≡ y % 2 ^ 8
+same_byte x y digits = eq_of_test_bit-eq_of_lt 8 (x % 2 ^ 8) (y % 2 ^ 8) omega omega digits
+
+pub low-0 : (v1 v0 : ℕ) → byte (zipper_low v1 v0) 0 ≡ byte v0 3
+low-0 v1 v0 =
+    same_byte (zipper_low v1 v0 / 2 ^ (8 * 0)) (v0 / 2 ^ (8 * 3))
+      (each8 (λ i. test_bit (byte (zipper_low v1 v0) 0) i ≡ test_bit (byte v0 3) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub low-1 : (v1 v0 : ℕ) → byte (zipper_low v1 v0) 1 ≡ byte v1 4
+low-1 v1 v0 =
+    same_byte (zipper_low v1 v0 / 2 ^ (8 * 1)) (v1 / 2 ^ (8 * 4))
+      (each8 (λ i. test_bit (byte (zipper_low v1 v0) 1) i ≡ test_bit (byte v1 4) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub low-2 : (v1 v0 : ℕ) → byte (zipper_low v1 v0) 2 ≡ byte v0 2
+low-2 v1 v0 =
+    same_byte (zipper_low v1 v0 / 2 ^ (8 * 2)) (v0 / 2 ^ (8 * 2))
+      (each8 (λ i. test_bit (byte (zipper_low v1 v0) 2) i ≡ test_bit (byte v0 2) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub low-3 : (v1 v0 : ℕ) → byte (zipper_low v1 v0) 3 ≡ byte v0 5
+low-3 v1 v0 =
+    same_byte (zipper_low v1 v0 / 2 ^ (8 * 3)) (v0 / 2 ^ (8 * 5))
+      (each8 (λ i. test_bit (byte (zipper_low v1 v0) 3) i ≡ test_bit (byte v0 5) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub low-4 : (v1 v0 : ℕ) → byte (zipper_low v1 v0) 4 ≡ byte v1 6
+low-4 v1 v0 =
+    same_byte (zipper_low v1 v0 / 2 ^ (8 * 4)) (v1 / 2 ^ (8 * 6))
+      (each8 (λ i. test_bit (byte (zipper_low v1 v0) 4) i ≡ test_bit (byte v1 6) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub low-5 : (v1 v0 : ℕ) → byte (zipper_low v1 v0) 5 ≡ byte v0 1
+low-5 v1 v0 =
+    same_byte (zipper_low v1 v0 / 2 ^ (8 * 5)) (v0 / 2 ^ (8 * 1))
+      (each8 (λ i. test_bit (byte (zipper_low v1 v0) 5) i ≡ test_bit (byte v0 1) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub low-6 : (v1 v0 : ℕ) → byte (zipper_low v1 v0) 6 ≡ byte v1 7
+low-6 v1 v0 =
+    same_byte (zipper_low v1 v0 / 2 ^ (8 * 6)) (v1 / 2 ^ (8 * 7))
+      (each8 (λ i. test_bit (byte (zipper_low v1 v0) 6) i ≡ test_bit (byte v1 7) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub low-7 : (v1 v0 : ℕ) → byte (zipper_low v1 v0) 7 ≡ byte v0 0
+low-7 v1 v0 =
+    same_byte (zipper_low v1 v0 / 2 ^ (8 * 7)) (v0 / 2 ^ (8 * 0))
+      (each8 (λ i. test_bit (byte (zipper_low v1 v0) 7) i ≡ test_bit (byte v0 0) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub high-0 : (v1 v0 : ℕ) → byte (zipper_high v1 v0) 0 ≡ byte v1 3
+high-0 v1 v0 =
+    same_byte (zipper_high v1 v0 / 2 ^ (8 * 0)) (v1 / 2 ^ (8 * 3))
+      (each8 (λ i. test_bit (byte (zipper_high v1 v0) 0) i ≡ test_bit (byte v1 3) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub high-1 : (v1 v0 : ℕ) → byte (zipper_high v1 v0) 1 ≡ byte v0 4
+high-1 v1 v0 =
+    same_byte (zipper_high v1 v0 / 2 ^ (8 * 1)) (v0 / 2 ^ (8 * 4))
+      (each8 (λ i. test_bit (byte (zipper_high v1 v0) 1) i ≡ test_bit (byte v0 4) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub high-2 : (v1 v0 : ℕ) → byte (zipper_high v1 v0) 2 ≡ byte v1 2
+high-2 v1 v0 =
+    same_byte (zipper_high v1 v0 / 2 ^ (8 * 2)) (v1 / 2 ^ (8 * 2))
+      (each8 (λ i. test_bit (byte (zipper_high v1 v0) 2) i ≡ test_bit (byte v1 2) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub high-3 : (v1 v0 : ℕ) → byte (zipper_high v1 v0) 3 ≡ byte v1 5
+high-3 v1 v0 =
+    same_byte (zipper_high v1 v0 / 2 ^ (8 * 3)) (v1 / 2 ^ (8 * 5))
+      (each8 (λ i. test_bit (byte (zipper_high v1 v0) 3) i ≡ test_bit (byte v1 5) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub high-4 : (v1 v0 : ℕ) → byte (zipper_high v1 v0) 4 ≡ byte v1 1
+high-4 v1 v0 =
+    same_byte (zipper_high v1 v0 / 2 ^ (8 * 4)) (v1 / 2 ^ (8 * 1))
+      (each8 (λ i. test_bit (byte (zipper_high v1 v0) 4) i ≡ test_bit (byte v1 1) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub high-5 : (v1 v0 : ℕ) → byte (zipper_high v1 v0) 5 ≡ byte v0 6
+high-5 v1 v0 =
+    same_byte (zipper_high v1 v0 / 2 ^ (8 * 5)) (v0 / 2 ^ (8 * 6))
+      (each8 (λ i. test_bit (byte (zipper_high v1 v0) 5) i ≡ test_bit (byte v0 6) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub high-6 : (v1 v0 : ℕ) → byte (zipper_high v1 v0) 6 ≡ byte v1 0
+high-6 v1 v0 =
+    same_byte (zipper_high v1 v0 / 2 ^ (8 * 6)) (v1 / 2 ^ (8 * 0))
+      (each8 (λ i. test_bit (byte (zipper_high v1 v0) 6) i ≡ test_bit (byte v1 0) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))
+
+pub high-7 : (v1 v0 : ℕ) → byte (zipper_high v1 v0) 7 ≡ byte v0 7
+high-7 v1 v0 =
+    same_byte (zipper_high v1 v0 / 2 ^ (8 * 7)) (v0 / 2 ^ (8 * 7))
+      (each8 (λ i. test_bit (byte (zipper_high v1 v0) 7) i ≡ test_bit (byte v0 7) i)
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws))
+      (simp digit_laws (grind digit_laws)))

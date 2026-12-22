@@ -1,0 +1,21 @@
+-- Copyright 2026 The sm3-rattle Authors
+-- Copyright 2026 The highway-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.example.crate.needs use record_sum-returns-goal
+from Rattle.highway.specs use finalize64, write, write-twice
+from std.Path use ap, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+-- Two appends are one of both fields.
+pub record_sum-returns {𝓁} : record_sum-returns-goal {𝓁}
+record_sum-returns known =
+    known.finalize64.ensures.value
+    ∙ ap finalize64 (known.append-2.ensures.value ∙ ap (write known.args.value.now) (known.append.ensures.value
+      ∙ ap (write known.args.name.now) known.new-hasher.ensures.value)
+      ∙ write-twice known.args.key known.args.name.now known.args.value.now)

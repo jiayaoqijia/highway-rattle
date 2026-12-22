@@ -1,0 +1,74 @@
+-- Copyright 2026 The highway-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Steps on plain variables, which the answers in `Lib.antt` cite.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.highway.specs.Highway use padded, paste
+from native.Bool use eqb, leb
+from native.List use
+    drop, drop-drop, drop-eq-get_or-cons, drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none,
+    get_or, length, replicate, set, take
+from std.Bool use false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- An item that the code read is the one that the definition names.
+pub at-of : (s : List ℕ) (i v : ℕ) → get_elem? s i ≡ some v → get_or s i 0 ≡ v
+at-of s i v is =
+    let cases : (i < length s) ⊎ (length s ≤ i) = omega in
+    elim cases [
+      | inl lt ↦ cc (get_elem?-eq-get_or s 0 lt, is)
+      | inr ge ↦ absurd (cc (get_elem?-eq-none s ge, is))
+    ]
+
+-- What two splits and a copy leave of a buffer. This is the lemma of sm3-rattle.
+pub put-is : (old source new a a2 b b2 c2 d d2 : List ℕ) (at size : ℕ) → size ≡ length source →
+    a ≡ take at old → b ≡ drop at old → new ≡ a2 ++ b2 → a2 ≡ a → d ≡ drop size b → b2 ≡ c2 ++ d2 →
+    c2 ≡ source → d2 ≡ d → new ≡ paste at old source
+put-is old source new a a2 b b2 c2 d d2 at size is_size is_a is_b is_new is_a2 is_d is_b2 is_c2 is_d2 =
+    let rest : drop size b ≡ drop (at + length source) old =
+      ap (drop size) is_b ∙ drop-drop size at old ∙ ap (λ n. drop (at + n) old) is_size in cc
+
+-- The upper half of a state of 16 words
+pub drop-eight : (s : List ℕ) → length s ≡ 16 → drop 8 s ≡ [ get_or s 8 0, get_or s 9 0, get_or s 10 0, get_or s 11 0, get_or s 12 0, get_or s 13 0, get_or s 14 0, get_or s 15 0 ]
+drop-eight s n =
+    let d = λ (j : ℕ) (lt : j < length s). drop-eq-get_or-cons s j 0 lt in
+    d 8 (omega n) ∙ ap (λ r. get_or s 8 0 ∷ r) (d 9 (omega n) ∙ ap (λ r. get_or s 9 0 ∷ r) (d 10 (omega n) ∙ ap (λ r. get_or s 10 0 ∷ r) (d 11 (omega n) ∙ ap (λ r. get_or s 11 0 ∷ r) (d 12 (omega n) ∙ ap (λ r. get_or s 12 0 ∷ r) (d 13 (omega n) ∙ ap (λ r. get_or s 13 0 ∷ r) (d 14 (omega n) ∙ ap (λ r. get_or s 14 0 ∷ r) (d 15 (omega n) ∙ ap (λ r. get_or s 15 0 ∷ r) (drop_of_length-le s {i = 16} (omega n)))))))))
+
+-- The three ways of `padded`
+pub padded-big : (rest front packet : List ℕ)
+    → 16 ≤ length rest
+    → front ≡ paste 0 (replicate 32 0) (take (length rest - length rest % 4) rest)
+    → packet ≡ paste 28 front (drop (length rest - 4) rest)
+    → packet ≡ padded rest
+padded-big rest front packet big is_front is_packet =
+    let t : leb 16 (length rest) ≡ true = grind big in
+    rw t (is_packet ∙ ap (λ f. paste 28 f (drop (length rest - 4) rest)) is_front)
+
+pub padded-whole : (rest front packet : List ℕ)
+    → length rest < 16
+    → length rest % 4 ≡ 0
+    → front ≡ paste 0 (replicate 32 0) (take (length rest - length rest % 4) rest)
+    → packet ≡ front
+    → packet ≡ padded rest
+padded-whole rest front packet small whole is_front is_packet =
+    let t : leb 16 (length rest) ≡ false = grind small in
+    let u : eqb (length rest % 4) 0 ≡ true = grind whole in
+    rw (t, u) (is_packet ∙ is_front)
+
+pub padded-three : (rest front packet : List ℕ) (a b c : ℕ)
+    → length rest < 16
+    → (length rest % 4 ≡ 0 → ⊥)
+    → front ≡ paste 0 (replicate 32 0) (take (length rest - length rest % 4) rest)
+    → get_or rest (length rest - length rest % 4) 0 ≡ a
+    → get_or rest (length rest - length rest % 4 + length rest % 4 / 2) 0 ≡ b
+    → get_or rest (length rest - 1) 0 ≡ c
+    → packet ≡ set (set (set front 16 a) 17 b) 18 c
+    → packet ≡ padded rest
+padded-three rest front packet a b c small part is_front is_a is_b is_c is_packet =
+    let t : leb 16 (length rest) ≡ false = grind small in
+    let u : eqb (length rest % 4) 0 ≡ false = grind part in
+    rw (t, u) (is_packet ∙ cc (is_front, is_a, is_b, is_c))

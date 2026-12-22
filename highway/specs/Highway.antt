@@ -1,0 +1,179 @@
+-- Copyright 2026 The highway-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- HighwayHash, as the portable code of Google's reference computes it, and with it the Rust crate highway 1.3.0. No
+-- standard defines it. This follows the paper of Alakuijala, Cox and Wassenberg (arXiv 1612.06257) as their code
+-- writes it, with the names of the crate.
+--
+-- A message is a list of bytes, and a word is a number below 2 ^ 64. The state is one list of 16 words: v0 is words 0
+-- to 3, v1 words 4 to 7, mul0 words 8 to 11 and mul1 words 12 to 15.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian, rotate_left
+from native.Bool use eqb, leb
+from native.List use drop, get_or, length, replicate, set, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Words
+
+abbrev pub add : ℕ → ℕ → ℕ
+add x y = (x + y) % 2 ^ 64
+
+-- Shifts of a word, to the left, which drops the bits past 64, and to the right
+abbrev pub shl : (x k : ℕ) → ℕ
+shl x k = x * 2 ^ k % 2 ^ 64
+
+abbrev pub shr : (x k : ℕ) → ℕ
+shr x k = x / 2 ^ k
+
+-- The lower half of a word
+abbrev pub low : ℕ → ℕ
+low x = bit_and x 0xffffffff
+
+-- The halves of a word swapped
+abbrev pub swap_halves : ℕ → ℕ
+swap_halves x = rotate_left 64 x 32
+
+-- Each half of a word turned left by `c` bits
+abbrev pub rotl32 : (c x : ℕ) → ℕ
+rotl32 c x = bit_or (rotate_left 32 (low x) c) (shl (rotate_left 32 (shr x 32) c) 32)
+
+-- Word `i` of a list
+abbrev pub at : (s : List ℕ) (i : ℕ) → ℕ
+at s i = get_or s i 0
+
+-- The number of the 8 bytes from `k` on, the lowest first
+abbrev pub word : (k : ℕ) (bytes : List ℕ) → ℕ
+word k bytes = of_little_endian (take 8 (drop k bytes))
+
+-- `old` with `new` written over it from `start` on
+abbrev pub paste : (start : ℕ) (old new : List ℕ) → List ℕ
+paste start old new = take start old ++ (new ++ drop (start + length new) old)
+
+-- ---- The start
+
+abbrev pub init0 : List ℕ
+init0 = [ 0xdbe6d5d5fe4cce2f, 0xa4093822299f31d0, 0x13198a2e03707344, 0x243f6a8885a308d3 ]
+
+abbrev pub init1 : List ℕ
+init1 = [ 0x3bd39e10cb0ef593, 0xc0acf169b5f18a8c, 0xbe5466cf34e90c6c, 0x452821e638d01377 ]
+
+-- The state for a key of four words: v0 is init0 xor the key, v1 is init1 xor the key with its halves swapped, and
+-- mul0 and mul1 are init0 and init1.
+abbrev pub start : (key : List ℕ) → List ℕ
+start key =
+    [ bit_xor (at init0 0) (at key 0), bit_xor (at init0 1) (at key 1), bit_xor (at init0 2) (at key 2),
+      bit_xor (at init0 3) (at key 3),
+      bit_xor (at init1 0) (swap_halves (at key 0)), bit_xor (at init1 1) (swap_halves (at key 1)),
+      bit_xor (at init1 2) (swap_halves (at key 2)), bit_xor (at init1 3) (swap_halves (at key 3)) ]
+    ++ init0 ++ init1
+
+-- ---- An update with four words
+
+-- `ZipperMergeAndAdd`: what is added to the lower word and to the upper one of a pair, made from the two words of
+-- another pair
+abbrev pub zipper_low : (v1 v0 : ℕ) → ℕ
+zipper_low v1 v0 =
+    bit_or (bit_or (bit_or (bit_or (bit_or
+      (shr (bit_or (bit_and v0 0xff000000) (bit_and v1 0xff00000000)) 24)
+      (shr (bit_or (bit_and v0 0xff0000000000) (bit_and v1 0xff000000000000)) 16))
+      (bit_and v0 0xff0000))
+      (shl (bit_and v0 0xff00) 32))
+      (shr (bit_and v1 0xff00000000000000) 8))
+      (shl v0 56)
+
+abbrev pub zipper_high : (v1 v0 : ℕ) → ℕ
+zipper_high v1 v0 =
+    bit_or (bit_or (bit_or (bit_or (bit_or (bit_or
+      (shr (bit_or (bit_and v1 0xff000000) (bit_and v0 0xff00000000)) 24)
+      (bit_and v1 0xff0000))
+      (shr (bit_and v1 0xff0000000000) 16))
+      (shl (bit_and v1 0xff00) 24))
+      (shr (bit_and v0 0xff000000000000) 8))
+      (shl (bit_and v1 0xff) 48))
+      (bit_and v0 0xff00000000000000)
+
+-- `Update`: the four words and mul0 go into v1, the halves are multiplied into mul0 and mul1, and the zipper merges
+-- mix v1 into v0 and then v0 into v1.
+abbrev pub update : (s lanes : List ℕ) → List ℕ
+update s lanes =
+    let v1 = λ (i : ℕ). add (add (at s (4 + i)) (at lanes i)) (at s (8 + i)) in
+    let v0 = λ (i : ℕ). add (at s i) (at s (12 + i)) in
+    let mul0 = λ (i : ℕ). bit_xor (at s (8 + i)) (low (v1 i) * shr (at s i) 32 % 2 ^ 64) in
+    let mul1 = λ (i : ℕ). bit_xor (at s (12 + i)) (low (v0 i) * shr (v1 i) 32 % 2 ^ 64) in
+    let a0 = add (v0 0) (zipper_low (v1 1) (v1 0)) in
+    let a1 = add (v0 1) (zipper_high (v1 1) (v1 0)) in
+    let a2 = add (v0 2) (zipper_low (v1 3) (v1 2)) in
+    let a3 = add (v0 3) (zipper_high (v1 3) (v1 2)) in
+    [ a0, a1, a2, a3,
+      add (v1 0) (zipper_low a1 a0), add (v1 1) (zipper_high a1 a0),
+      add (v1 2) (zipper_low a3 a2), add (v1 3) (zipper_high a3 a2),
+      mul0 0, mul0 1, mul0 2, mul0 3, mul1 0, mul1 1, mul1 2, mul1 3 ]
+
+-- The four words of the 32 bytes from `k` on
+abbrev pub lanes : (k : ℕ) (bytes : List ℕ) → List ℕ
+lanes k bytes = [ word k bytes, word (k + 8) bytes, word (k + 16) bytes, word (k + 24) bytes ]
+
+-- ---- Whole packets of 32 bytes
+
+-- The state after the first `n` packets of `bytes`
+unfoldable pub hash : (s bytes : List ℕ) (n : ℕ) → List ℕ
+hash s _ zero = s
+hash s bytes (suc n) = update (hash s bytes n) (lanes (32 * n) bytes)
+
+-- ---- The bytes after the packets, fewer than 32
+
+-- `remainder`: the bytes in groups of four go first. Of 16 bytes or more, the last four go to the end too. Of fewer,
+-- the first, the middle and the last of the ones after the groups go to bytes 16, 17 and 18.
+abbrev pub padded : (rest : List ℕ) → List ℕ
+padded rest =
+    let n = length rest in
+    let jump = n - n % 4 in
+    let front = paste 0 (replicate 32 0) (take jump rest) in
+    cond (leb 16 n) (paste 28 front (drop (n - 4) rest))
+      (cond (eqb (n % 4) 0) front
+        (set (set (set front 16 (at rest jump)) 17 (at rest (jump + n % 4 / 2))) 18 (at rest (n - 1))))
+
+-- `update_remainder`: v0 takes the size in each half, each half of v1 turns by the size, and then the packet
+abbrev pub remainder : (s rest : List ℕ) → List ℕ
+remainder s rest =
+    let n = length rest in
+    let grown = λ (i : ℕ). add (at s i) (shl n 32 + n) in
+    let turned = [ grown 0, grown 1, grown 2, grown 3,
+        rotl32 n (at s 4), rotl32 n (at s 5), rotl32 n (at s 6), rotl32 n (at s 7) ] ++ drop 8 s in
+    update turned (lanes 0 (padded rest))
+
+-- The state after the last bytes, if there are any
+abbrev pub close : (s rest : List ℕ) → List ℕ
+close s rest = cond (eqb (length rest) 0) s (remainder s rest)
+
+-- ---- The end
+
+-- An update with the words of v0 in the order 2, 3, 0, 1 and their halves swapped
+abbrev pub permuted : (s : List ℕ) → List ℕ
+permuted s = update s [ swap_halves (at s 2), swap_halves (at s 3), swap_halves (at s 0), swap_halves (at s 1) ]
+
+-- `PermuteAndUpdate`, `n` times
+unfoldable pub permute : (n : ℕ) (s : List ℕ) → List ℕ
+permute zero s = s
+permute (suc n) s = permuted (permute n s)
+
+abbrev pub out64 : (s : List ℕ) → ℕ
+out64 s = add (add (add (at s 0) (at s 4)) (at s 8)) (at s 12)
+
+abbrev pub out128 : (s : List ℕ) → List ℕ
+out128 s =
+    [ add (add (add (at s 0) (at s 8)) (at s 6)) (at s 14), add (add (add (at s 1) (at s 9)) (at s 7)) (at s 15) ]
+
+-- `ModularReduction` of a3 a2 a1 a0, as the lower word and the upper one
+abbrev pub reduce : (a3 a2 a1 a0 : ℕ) → List ℕ
+reduce a3 a2 a1 a0 =
+    let b3 = bit_and a3 0x3fffffffffffffff in
+    [ bit_xor (bit_xor a0 (shl a2 1)) (shl a2 2),
+      bit_xor (bit_xor a1 (bit_or (shl b3 1) (shr a2 63))) (bit_or (shl b3 2) (shr a2 62)) ]
+
+abbrev pub out256 : (s : List ℕ) → List ℕ
+out256 s =
+    reduce (add (at s 5) (at s 13)) (add (at s 4) (at s 12)) (add (at s 1) (at s 9)) (add (at s 0) (at s 8))
+    ++ reduce (add (at s 7) (at s 15)) (add (at s 6) (at s 14)) (add (at s 3) (at s 11)) (add (at s 2) (at s 10))

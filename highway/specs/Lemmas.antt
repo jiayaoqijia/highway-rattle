@@ -1,0 +1,166 @@
+-- Copyright 2026 The highway-rattle Authors
+-- Copyright 2026 The siphasher-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- A message in pieces gives what the whole message gives, and `unpack` undoes `pack`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Traits.Hash use bytes
+from Rattle.highway.specs.Highway use hash, lanes, update, word
+from Rattle.highway.specs.State use
+    Hasher, begin, first, halvings, pack, pack_list, pair, second, state, unpack, unpack_list, write
+from native.Bits use lt-two-pow_self, two-pow-pos
+from native.Bool use eqb
+from native.List use
+    drop, drop-append_of_le, drop-drop, drop-take, length, length-append, take, take-append_of_le, take-take
+from native.Nat use mul-div_right, mul-le-mul_left, pow-succ'
+from std.Bool use false
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Packets
+
+-- A word inside the first `n` bytes is the same in any list that starts with them.
+word-take : (k n : ℕ) (a : List ℕ) → k + 8 ≤ n → word k (take n a) ≡ word k a
+word-take k n a fits =
+    ap (λ l. of_little_endian (take 8 l)) (drop-take k n a)
+    ∙ ap of_little_endian (take-take 8 (n - k) (drop k a) ∙ ap (λ m. take m (drop k a)) {y = 8} (omega fits))
+
+-- A word after the first `d` bytes
+word-drop : (d m : ℕ) (a : List ℕ) → word (d + m) a ≡ word m (drop d a)
+word-drop d m a = sym (ap (λ l. of_little_endian (take 8 l)) (drop-drop m d a))
+
+lanes-drop : (d m : ℕ) (a : List ℕ) → lanes (d + m) a ≡ lanes m (drop d a)
+lanes-drop d m a =
+    let e8 : d + m + 8 ≡ d + (m + 8) = omega in
+    let e16 : d + m + 16 ≡ d + (m + 16) = omega in
+    let e24 : d + m + 24 ≡ d + (m + 24) = omega in
+    cc (word-drop d m a, word-drop d (m + 8) a, word-drop d (m + 16) a, word-drop d (m + 24) a,
+      ap (λ x. word x a) e8, ap (λ x. word x a) e16, ap (λ x. word x a) e24)
+
+-- The first `k` packets depend only on the first `32 * k` bytes.
+pub hash-take : (s a : List ℕ) (k : ℕ) → hash s (take (32 * k) a) k ≡ hash s a k
+unfolding hash
+hash-take s a zero = refl
+hash-take s a (suc k) =
+    let b : List ℕ = take (32 * suc k) a in
+    let fewer : take (32 * k) b ≡ take (32 * k) a = take-take (32 * k) (32 * suc k) a ∙ ap (λ m. take m a) omega in
+    let before : hash s b k ≡ hash s a k =
+      sym (hash-take s b k) ∙ ap (λ l. hash s l k) fewer ∙ hash-take s a k in
+    let same : lanes (32 * k) b ≡ lanes (32 * k) a =
+      cc (word-take (32 * k) (32 * suc k) a omega, word-take (32 * k + 8) (32 * suc k) a omega,
+        word-take (32 * k + 16) (32 * suc k) a omega, word-take (32 * k + 24) (32 * suc k) a omega) in
+    ap (λ t. update t (lanes (32 * k) b)) before ∙ ap (update (hash s a k)) same
+
+-- So bytes after the first `32 * k` don't change them.
+pub hash-append : (s a b : List ℕ) (k : ℕ) → 32 * k ≤ length a → hash s (a ++ b) k ≡ hash s a k
+hash-append s a b k fits =
+    sym (hash-take s (a ++ b) k) ∙ ap (λ l. hash s l k) (take-append_of_le (32 * k) a b fits) ∙ hash-take s a k
+
+-- Packets after the first `k` are those of the bytes after them.
+pub hash-after : (s a : List ℕ) (k j : ℕ) → hash s a (k + j) ≡ hash (hash s a k) (drop (32 * k) a) j
+unfolding hash
+hash-after s a k zero = ap (hash s a) omega
+hash-after s a k (suc j) =
+    let same : lanes (32 * (k + j)) a ≡ lanes (32 * j) (drop (32 * k) a) =
+      ap (λ x. lanes x a) omega ∙ lanes-drop (32 * k) (32 * j) a in
+    let next : k + suc j ≡ suc (k + j) = omega in
+    ap (hash s a) next
+    ∙ ap (λ t. update t (lanes (32 * (k + j)) a)) (hash-after s a k j)
+    ∙ ap (update (hash (hash s a k) (drop (32 * k) a) j)) same
+
+-- ---- Messages in pieces
+
+-- Two writes are one write of both pieces.
+pub write-append : (xs ys : List ℕ) (it : Hasher) → write ys (write xs it) ≡ write (xs ++ ys) it
+write-append xs ys it =
+    let all1 : List ℕ = it.rest ++ xs in
+    let k1 : ℕ = length all1 / 32 in
+    let all2 : List ℕ = drop (32 * k1) all1 ++ ys in
+    let k2 : ℕ = length all2 / 32 in
+    let all : List ℕ = it.rest ++ (xs ++ ys) in
+    let joined : all ≡ all1 ++ ys = sym (append_assoc it.rest xs ys) in
+    let fits : 32 * k1 ≤ length all1 = omega in
+    let tail : drop (32 * k1) all ≡ all2 = ap (drop (32 * k1)) joined ∙ drop-append_of_le (32 * k1) all1 ys fits in
+    let count : length all / 32 ≡ k1 + k2 =
+      let sizes : length all ≡ length all1 + length ys = ap length joined ∙ length-append all1 ys in
+      let sizes2 : length all2 ≡ length all1 - 32 * k1 + length ys =
+        length-append (drop (32 * k1) all1) ys ∙ ap (λ m. m + length ys) (native.List.length-drop (32 * k1) all1) in
+      omega (sizes, sizes2) in
+    let first_part : hash it.value all k1 ≡ hash it.value all1 k1 =
+      ap (λ l. hash it.value l k1) joined ∙ hash-append it.value all1 ys k1 fits in
+    let value : hash (hash it.value all1 k1) all2 k2 ≡ hash it.value all (length all / 32) =
+      ap (λ t. hash t all2 k2) (sym first_part)
+      ∙ ap (λ l. hash (hash it.value all k1) l k2) (sym tail)
+      ∙ sym (hash-after it.value all k1 k2)
+      ∙ ap (hash it.value all) (sym count) in
+    let rest : drop (32 * k2) all2 ≡ drop (32 * (length all / 32)) all =
+      ap (drop (32 * k2)) (sym tail) ∙ drop-drop (32 * k2) (32 * k1) all ∙ ap (λ m. drop m all) (omega count) in
+    λ i. record { value = value i; rest = rest i }
+
+-- So a hasher that got a message in pieces holds what it holds after the whole message.
+pub write-twice : (key xs ys : List ℕ) → write ys (write xs (begin key)) ≡ write (xs ++ ys) (begin key)
+write-twice key xs ys = write-append xs ys (begin key)
+
+-- ---- For the standard library's hashers
+
+halvings-pair : (limit a b : ℕ) → a ≤ limit → halvings limit (pair a b) ≡ a
+unfolding halvings pair
+halvings-pair zero a b few = omega
+halvings-pair (suc limit) zero b few = let odd : (1 * (2 * b + 1)) % 2 ≡ 1 = omega in rw odd refl
+halvings-pair (suc limit) (suc a) b few =
+    let twice : pair (suc a) b ≡ 2 * pair a b = ap (λ p. p * (2 * b + 1)) (pow-succ' 2 a) ∙ omega in
+    let even : eqb (pair (suc a) b % 2) 1 ≡ false = grind only (twice) in
+    let half : pair (suc a) b / 2 ≡ pair a b = omega twice in
+    rw (even, half) (ap suc (halvings-pair limit a b omega))
+
+pair-large : (a b : ℕ) → a ≤ pair a b
+unfolding pair
+pair-large a b =
+    let once : 2 ^ a * 1 ≤ 2 ^ a * (2 * b + 1) = mul-le-mul_left (2 ^ a) omega in
+    omega (lt-two-pow_self a, once)
+
+pair-more : (a b : ℕ) → b < pair a b
+unfolding pair
+pair-more a b =
+    let once : 2 ^ a * 1 ≤ 2 ^ a * (2 * b + 1) = mul-le-mul_left (2 ^ a) omega in
+    let more : 1 * (2 * b + 1) ≤ 2 ^ a * (2 * b + 1) = native.Nat.mul-le-mul_right (2 * b + 1) (two-pow-pos a) in
+    omega more
+
+pub first-pair : (a b : ℕ) → first (pair a b) ≡ a
+unfolding first
+first-pair a b = halvings-pair (pair a b) a b (pair-large a b)
+
+pub second-pair : (a b : ℕ) → second (pair a b) ≡ b
+unfolding pair second
+second-pair a b =
+    ap (λ k. pair a b / 2 ^ k / 2) (first-pair a b)
+    ∙ ap (λ n. n / 2) (mul-div_right (2 * b + 1) (two-pow-pos a))
+    ∙ omega
+
+unpack-list : (fuel : ℕ) (l : List ℕ) → pack_list l ≤ fuel → unpack_list fuel (pack_list l) ≡ l
+unfolding pack_list unpack_list
+unpack-list zero [] few = refl
+unpack-list (suc fuel) [] few = refl
+unpack-list zero (x ∷ xs) few = absurd (omega few)
+unpack-list (suc fuel) (x ∷ xs) few =
+    let p : ℕ = pair x (pack_list xs) in
+    let full : eqb (suc p) 0 ≡ false = grind in
+    let back : suc p - 1 ≡ p = omega in
+    rw (full, back, first-pair x (pack_list xs), second-pair x (pack_list xs))
+      (ap (λ r. x ∷ r) (unpack-list fuel xs (omega (few, pair-more x (pack_list xs)))))
+
+pub unpack-pack : (it : Hasher) → unpack (pack it) ≡ it
+unfolding pack unpack
+unpack-pack it =
+    let v : unpack_list (first (pack it)) (first (pack it)) ≡ it.value =
+      rw (first-pair (pack_list it.value) (pack_list it.rest)) (unpack-list (pack_list it.value) it.value omega) in
+    let r : unpack_list (second (pack it)) (second (pack it)) ≡ it.rest =
+      rw (second-pair (pack_list it.value) (pack_list it.rest)) (unpack-list (pack_list it.rest) it.rest omega) in
+    λ i. record { value = v i; rest = r i }
+
+-- What the contract of `std::hash::Hasher::write` says is that of `write` here.
+pub state-write : (message : List ℕ) (it : Hasher) → state (write message it) ≡ bytes message (state it)
+state-write message it =
+    ap (λ h. record { word = pack (write message h); step = λ b w. pack (write b (unpack w)) }) (sym (unpack-pack it))

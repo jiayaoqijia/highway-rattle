@@ -1,0 +1,23 @@
+-- Copyright 2026 The highway-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.highway.crate.given use words-packets-given, words-permute-given
+from Rattle.highway.specs.Highway use hash, permute
+from std.Path use ◌≡◌
+
+abbrev pub words-packets {𝓁} : words-packets-given {𝓁, _}
+words-packets = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.s.old ≡ hash now.args.s.old now.bytes.now now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub words-permute {𝓁} : words-permute-given {𝓁, _}
+words-permute = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.s.old ≡ permute now.i now.args.s.old);
+  loop-i-measure = λ now. now.count - now.i;
+}

@@ -1,0 +1,262 @@
+-- Copyright 2026 The highway-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Append
+pub mod Pieces
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.highway.crate.needs use
+    words-packets-loop-i-init-goal, words-packets-loop-i-preserved-goal, words-permute-loop-i-init-goal,
+    words-permute-loop-i-preserved-goal, words-put-returns-goal, words-update-returns-goal, words-padded-returns-goal,
+    words-remainder-returns-goal, hasher-impl-HighwayHasher-finalize64-returns-goal,
+    hasher-impl-HighwayHasher-finalize128-returns-goal, hasher-impl-HighwayHasher-finalize256-returns-goal,
+    hasher-impl-Hasher-for-HighwayHasher-finish-returns-goal, hasher-impl-Hasher-for-HighwayHasher-write-returns-goal,
+    hasher-impl-Default-for-HighwayHasher-default-returns-goal, hasher-impl-HighwayHasher-append-returns-goal,
+    hasher-impl-HighwayHasher-append-returns-then-len-kept-goal
+from Rattle.highway.crate.proofs.Pieces use at-of, drop-eight, padded-big, padded-three, padded-whole, put-is
+from Rattle.highway.specs.Highway use hash, lanes, permute, permuted, update
+from Rattle.highway.specs.Highway use paste
+from Rattle.highway.specs.Lemmas use state-write, unpack-pack
+from Rattle.highway.crate.proofs.Append use append-filled, append-fits, append-whole
+from Rattle.highway.specs.State use finalize64, held, write
+from native.List use drop, get_or, length, replicate, take
+from std.Logic use inl, inr
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto)
+
+pub words-update-returns {𝓁} : words-update-returns-goal {𝓁}
+words-update-returns known =
+    known.end-s
+    ∙ cc (
+        at-of known.args.s.old _ _ known.element-s.is, known.wrapping_add.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-2.is, known.wrapping_add-v1_0.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-3.is, known.wrapping_add-2.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-4.is, known.wrapping_add-v1_1.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-5.is, known.wrapping_add-3.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-6.is, known.wrapping_add-v1_2.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-7.is, known.wrapping_add-4.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-8.is, known.wrapping_add-v1_3.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-9.is, known.wrapping_mul.ensures.value, known.mul0_0.is,
+        at-of known.args.s.old _ _ known.element-s-10.is, known.wrapping_mul-2.ensures.value, known.mul0_1.is,
+        at-of known.args.s.old _ _ known.element-s-11.is, known.wrapping_mul-3.ensures.value, known.mul0_2.is,
+        at-of known.args.s.old _ _ known.element-s-12.is, known.wrapping_mul-4.ensures.value, known.mul0_3.is,
+        at-of known.args.s.old _ _ known.element-s-13.is, known.wrapping_add-v0_0.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-14.is, known.wrapping_add-v0_1.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-15.is, known.wrapping_add-v0_2.ensures.value,
+        at-of known.args.s.old _ _ known.element-s-16.is, known.wrapping_add-v0_3.ensures.value,
+        known.wrapping_mul-5.ensures.value, known.mul1_0.is, known.wrapping_mul-6.ensures.value, known.mul1_1.is,
+        known.wrapping_mul-7.ensures.value, known.mul1_2.is, known.wrapping_mul-8.ensures.value, known.mul1_3.is,
+        known.zipper_low.ensures.value, known.wrapping_add-a0.ensures.value, known.zipper_high.ensures.value,
+        known.wrapping_add-a1.ensures.value, known.zipper_low-2.ensures.value, known.wrapping_add-a2.ensures.value,
+        known.zipper_high-2.ensures.value, known.wrapping_add-a3.ensures.value, known.zipper_low-3.ensures.value,
+        known.wrapping_add-5.ensures.value, known.zipper_high-3.ensures.value, known.wrapping_add-6.ensures.value,
+        known.zipper_low-4.ensures.value, known.wrapping_add-7.ensures.value, known.zipper_high-4.ensures.value,
+        known.wrapping_add-8.ensures.value)
+
+pub words-put-returns {𝓁} : words-put-returns-goal {𝓁}
+words-put-returns known =
+    known.end-target
+    ∙ put-is known.args.target.old known.args.source.now known.borrow-split_at_mut.new
+        known.split_at_mut.result.0.old known.split_at_mut.result.0.new
+        known.split_at_mut.result.1.old known.split_at_mut.result.1.new
+        known.split_at_mut-2.result.0.new known.split_at_mut-2.result.1.old
+        known.split_at_mut-2.result.1.new known.args.at known.len.result known.len.ensures.value
+        known.split_at_mut.ensures.front known.split_at_mut.ensures.rest
+        known.split_at_mut.ensures.writes_back known.end-value-2.0 known.split_at_mut-2.ensures.rest
+        (known.end-value-2.1.0 ∙ known.split_at_mut-2.ensures.writes_back)
+        (known.end-value.0 ∙ known.copy_from_slice.ensures.value) known.end-value.1.0
+
+pub words-packets-loop-i-init {𝓁} : words-packets-loop-i-init-goal {𝓁}
+unfolding hash
+words-packets-loop-i-init known = (omega, refl)
+
+pub words-packets-loop-i-preserved {𝓁} : words-packets-loop-i-preserved-goal {𝓁}
+unfolding hash
+words-packets-loop-i-preserved known =
+    let i : ℕ = known.loop-i.i in
+    let next : known.i.result ≡ suc i = omega known.i.is in
+    ( omega (known.i.is, known.loop-i-test.is),
+      known.update_at.ensures.value
+      ∙ ap (λ t. update t (lanes (32 * i) known.args.bytes.now)) known.loop-i.invariant.1
+      ∙ ap (λ k. hash known.args.s.old known.args.bytes.now k) (sym next) )
+
+pub words-permute-loop-i-init {𝓁} : words-permute-loop-i-init-goal {𝓁}
+unfolding permute
+words-permute-loop-i-init known = (omega, refl)
+
+pub words-permute-loop-i-preserved {𝓁} : words-permute-loop-i-preserved-goal {𝓁}
+unfolding permute
+words-permute-loop-i-preserved known =
+    let i : ℕ = known.loop-i.i in
+    let t : List ℕ = known.loop-i.s in
+    let next : known.i.result ≡ suc i = omega known.i.is in
+    let words : known.borrow-update.new ≡ permuted t =
+      known.update.ensures.value
+      ∙ cc (at-of t _ _ known.element-s.is, at-of t _ _ known.element-s-2.is, at-of t _ _ known.element-s-3.is,
+          at-of t _ _ known.element-s-4.is, known.rotate_left.ensures.value, known.rotate_left-2.ensures.value,
+          known.rotate_left-3.ensures.value, known.rotate_left-4.ensures.value) in
+    ( omega (known.i.is, known.loop-i-test.is),
+      words ∙ ap permuted known.loop-i.invariant.1 ∙ ap (λ k. permute k known.args.s.old) (sym next) )
+
+pub words-padded-returns {𝓁} : words-padded-returns-goal {𝓁}
+words-padded-returns known =
+    let rest : List ℕ = known.args.rest.now in
+    let size = known.len-n.ensures.value in
+    let jumped : known.jump.result ≡ length rest - length rest % 4 =
+      known.jump.is ∙ ap (λ m. m - m % 4) size in
+    let front : known.borrow-put.new ≡ paste 0 (replicate 32 0) (take (length rest - length rest % 4) rest) =
+      known.put.ensures.value ∙ ap (paste 0 (replicate 32 0)) (known.split_at.ensures.front ∙ ap (λ j. take j rest) jumped) in
+    elim known.if-n-ge16.branch [
+      | inl way ↦
+        padded-big rest known.borrow-put.new known.if-n-ge16.packet (omega (size, way.if-n-ge16.is)) front
+          (way.packet-is ∙ way.put-then-n-ge16.ensures.value
+          ∙ ap (paste 28 known.borrow-put.new)
+              (way.split_at-then-n-ge16.ensures.rest ∙ ap (λ m. drop (m - 4) rest) size))
+      | inr way ↦
+        elim way.if-n-ne0.branch [
+          | inl part ↦
+            padded-three rest known.borrow-put.new known.if-n-ge16.packet part.element-rest.value
+              part.element-rest-2.value part.element-rest-3.value (omega (size, way.if-n-ge16.is))
+              (λ h. part.if-n-ne0.is (ap (λ m. m % 4) size ∙ h)) front
+              (at-of rest _ _ (rw jumped at part.element-rest.is))
+              (at-of rest _ _ (rw (jumped, size) at part.element-rest-2.is))
+              (at-of rest _ _ (rw size at part.element-rest-3.is))
+              (way.packet-is ∙ part.packet-is)
+          | inr whole ↦
+            padded-whole rest known.borrow-put.new known.if-n-ge16.packet (omega (size, way.if-n-ge16.is))
+              (sym (ap (λ m. m % 4) size) ∙ whole.if-n-ne0.is) front (way.packet-is ∙ whole.packet-is)
+        ]
+    ]
+
+pub words-remainder-returns {𝓁} : words-remainder-returns-goal {𝓁}
+words-remainder-returns known =
+    let s : List ℕ = known.args.s.old in
+    known.end-s ∙ known.update_at.ensures.value
+    ∙ cc (known.padded-packet.ensures.value, drop-eight s known.ranges.s-length,
+        known.grow.is, known.n.is, known.c.is, known.len.ensures.value,
+        known.wrapping_add.ensures.value, known.wrapping_add-2.ensures.value, known.wrapping_add-3.ensures.value,
+        known.wrapping_add-4.ensures.value, known.rotate_halves.ensures.value, known.rotate_halves-2.ensures.value,
+        known.rotate_halves-3.ensures.value, known.rotate_halves-4.ensures.value,
+        at-of s _ _ known.element-s.is, at-of s _ _ known.element-s-2.is, at-of s _ _ known.element-s-3.is,
+        at-of s _ _ known.element-s-4.is, at-of s _ _ known.element-s-5.is, at-of s _ _ known.element-s-6.is,
+        at-of s _ _ known.element-s-7.is, at-of s _ _ known.element-s-8.is, at-of s _ _ known.element-s-9.is,
+        at-of s _ _ known.element-s-10.is, at-of s _ _ known.element-s-11.is, at-of s _ _ known.element-s-12.is,
+        at-of s _ _ known.element-s-13.is, at-of s _ _ known.element-s-14.is, at-of s _ _ known.element-s-15.is,
+        at-of s _ _ known.element-s-16.is)
+
+pub hasher-impl-HighwayHasher-finalize64-returns {𝓁} : hasher-impl-HighwayHasher-finalize64-returns-goal {𝓁}
+hasher-impl-HighwayHasher-finalize64-returns known =
+    cc (
+      known.closed-s.ensures.value, known.permute.ensures.value,
+      at-of known.borrow-permute.new 0 _ known.element-s.is,
+      at-of known.borrow-permute.new 4 _ known.element-s-2.is, known.wrapping_add.ensures.value,
+      at-of known.borrow-permute.new 8 _ known.element-s-3.is, known.wrapping_add-2.ensures.value,
+      at-of known.borrow-permute.new 12 _ known.element-s-4.is, known.wrapping_add-3.ensures.value)
+
+pub hasher-impl-HighwayHasher-finalize128-returns {𝓁} : hasher-impl-HighwayHasher-finalize128-returns-goal {𝓁}
+hasher-impl-HighwayHasher-finalize128-returns known =
+    cc (
+      known.closed-s.ensures.value, known.permute.ensures.value,
+      at-of known.borrow-permute.new 0 _ known.element-s.is,
+      at-of known.borrow-permute.new 8 _ known.element-s-2.is, known.wrapping_add.ensures.value,
+      at-of known.borrow-permute.new 6 _ known.element-s-3.is, known.wrapping_add-2.ensures.value,
+      at-of known.borrow-permute.new 14 _ known.element-s-4.is, known.wrapping_add-3.ensures.value,
+      at-of known.borrow-permute.new 1 _ known.element-s-5.is,
+      at-of known.borrow-permute.new 9 _ known.element-s-6.is, known.wrapping_add-4.ensures.value,
+      at-of known.borrow-permute.new 7 _ known.element-s-7.is, known.wrapping_add-5.ensures.value,
+      at-of known.borrow-permute.new 15 _ known.element-s-8.is, known.wrapping_add-6.ensures.value)
+
+pub hasher-impl-HighwayHasher-finalize256-returns {𝓁} : hasher-impl-HighwayHasher-finalize256-returns-goal {𝓁}
+hasher-impl-HighwayHasher-finalize256-returns known =
+    cc (
+      known.closed-s.ensures.value, known.permute.ensures.value,
+      at-of known.borrow-permute.new 5 _ known.element-s.is,
+      at-of known.borrow-permute.new 13 _ known.element-s-2.is, known.wrapping_add.ensures.value,
+      at-of known.borrow-permute.new 4 _ known.element-s-3.is,
+      at-of known.borrow-permute.new 12 _ known.element-s-4.is, known.wrapping_add-2.ensures.value,
+      at-of known.borrow-permute.new 1 _ known.element-s-5.is,
+      at-of known.borrow-permute.new 9 _ known.element-s-6.is, known.wrapping_add-3.ensures.value,
+      at-of known.borrow-permute.new 0 _ known.element-s-7.is,
+      at-of known.borrow-permute.new 8 _ known.element-s-8.is, known.wrapping_add-4.ensures.value,
+      known.reduce-low.ensures.value, at-of known.borrow-permute.new 7 _ known.element-s-9.is,
+      at-of known.borrow-permute.new 15 _ known.element-s-10.is, known.wrapping_add-5.ensures.value,
+      at-of known.borrow-permute.new 6 _ known.element-s-11.is,
+      at-of known.borrow-permute.new 14 _ known.element-s-12.is, known.wrapping_add-6.ensures.value,
+      at-of known.borrow-permute.new 3 _ known.element-s-13.is,
+      at-of known.borrow-permute.new 11 _ known.element-s-14.is, known.wrapping_add-7.ensures.value,
+      at-of known.borrow-permute.new 2 _ known.element-s-15.is,
+      at-of known.borrow-permute.new 10 _ known.element-s-16.is, known.wrapping_add-8.ensures.value,
+      known.reduce-high.ensures.value, at-of known.reduce-low.result 0 _ known.element-low.is,
+      at-of known.reduce-low.result 1 _ known.element-low-2.is,
+      at-of known.reduce-high.result 0 _ known.element-high.is,
+      at-of known.reduce-high.result 1 _ known.element-high-2.is)
+
+
+pub hasher-impl-Default-for-HighwayHasher-default-returns {𝓁} :
+    hasher-impl-Default-for-HighwayHasher-default-returns-goal {𝓁}
+unfolding replicate
+hasher-impl-Default-for-HighwayHasher-default-returns known = known.new.ensures.value
+
+pub hasher-impl-Hasher-for-HighwayHasher-finish-returns {𝓁} :
+    hasher-impl-Hasher-for-HighwayHasher-finish-returns-goal {𝓁}
+hasher-impl-Hasher-for-HighwayHasher-finish-returns known =
+    known.finalize64.ensures.value ∙ ap finalize64 (known.clone.ensures.value ∙ sym (unpack-pack known.args.self.now))
+
+pub hasher-impl-Hasher-for-HighwayHasher-write-returns {𝓁} :
+    hasher-impl-Hasher-for-HighwayHasher-write-returns-goal {𝓁}
+hasher-impl-Hasher-for-HighwayHasher-write-returns known =
+    ap Rattle.highway.specs.State.state known.append.ensures.value
+    ∙ state-write known.args.bytes.now known.args.self.old
+
+pub hasher-impl-HighwayHasher-append-returns-then-len-kept {𝓁} :
+    hasher-impl-HighwayHasher-append-returns-then-len-kept-goal {𝓁}
+hasher-impl-HighwayHasher-append-returns-then-len-kept known =
+    let fs = known.fields_of-self in
+    let piece : List ℕ = known.args.data.now in
+    known.end-self
+    ∙ ap (λ n. held fs.s (take ((known.kept.result + n) % 32) known.borrow-put.new))
+        known.len-then-len-kept.ensures.value
+    ∙ append-fits fs.s fs.buffer piece known.borrow-put.new fs.kept known.kept.result
+        known.ranges-fields_of-self.self-buffer-length known.kept.is
+        (omega (known.if-len-kept.is, known.len.ensures.value)) known.put.ensures.value
+    ∙ ap (write piece) (sym fs.is)
+
+pub hasher-impl-HighwayHasher-append-returns {𝓁} : hasher-impl-HighwayHasher-append-returns-goal {𝓁}
+hasher-impl-HighwayHasher-append-returns known =
+    let fs = known.fields_of-self in
+    let piece : List ℕ = known.args.data.now in
+    let s2 : List ℕ = known.borrow-packets-2.new in
+    let buf2 : List ℕ = known.borrow-put-2.new in
+    let tail : List ℕ = known.split_at-tail.result.1.now in
+    let rest : List ℕ = known.if-kept-ne0.rest.now in
+    let count : ℕ = known.count.result in
+    let size = known.ranges-fields_of-self.self-buffer-length in
+    let counted : count ≡ length rest / 32 = known.count.is ∙ ap (λ n. n / 32) known.len-2.ensures.value in
+    let mid : held s2 (take (length tail % 32) buf2) ≡ write piece (held fs.s (take (fs.kept % 32) fs.buffer)) =
+      elim known.if-kept-ne0.branch [
+        | inl way ↦
+          append-filled fs.s way.borrow-packets.new s2 fs.buffer piece way.split_at-first.result.0.now rest
+            way.borrow-put-then-kept-ne0.new tail buf2 fs.kept known.kept.result count size known.kept.is
+            (omega (known.if-len-kept.is, known.len.ensures.value)) way.split_at-first.ensures.front
+            (ap (λ r. r.now) way.rest-is ∙ way.split_at-first.ensures.rest) way.put-then-kept-ne0.ensures.value
+            way.packets.ensures.value counted
+            (known.packets-2.ensures.value ∙ ap (λ t. hash t rest count) way.self-s-is)
+            known.split_at-tail.ensures.rest
+            (known.put-2.ensures.value ∙ ap (λ b. paste 0 b tail) way.self-buffer-is)
+        | inr way ↦
+          append-whole fs.s s2 fs.buffer piece tail buf2 fs.kept count size (sym known.kept.is ∙ way.if-kept-ne0.is)
+            (counted ∙ ap (λ r. length r.now / 32) way.rest-is)
+            (known.packets-2.ensures.value ∙ ap (λ t. hash t rest count) way.self-s-is
+            ∙ ap (λ r. hash fs.s r.now count) way.rest-is)
+            (known.split_at-tail.ensures.rest ∙ ap (λ r. drop (32 * count) r.now) way.rest-is)
+            (known.put-2.ensures.value ∙ ap (λ b. paste 0 b tail) way.self-buffer-is)
+      ] in
+    known.end-self ∙ ap (λ n. held s2 (take (n % 32) buf2)) known.len-kept.ensures.value ∙ mid
+    ∙ ap (write piece) (sym fs.is)

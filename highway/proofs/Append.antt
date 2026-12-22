@@ -1,0 +1,119 @@
+-- Copyright 2026 The highway-rattle Authors
+-- Copyright 2026 The sm3-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The three ways of `append`: the bytes fit in the buffer, the buffer was empty, or the buffer fills.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.highway.specs.Highway use hash, paste
+from Rattle.highway.specs.Lemmas use hash-after, hash-take
+from Rattle.highway.specs.State use Hasher, held, write
+from native.List use
+    drop, drop-append, drop-drop, drop_of_length-le, length, length-append, length-drop, length-take_of_le, lengths,
+    take, take-append, take_left, take_of_length-le
+from std.List use List, [], append_assoc, ◌++◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub paste-front : (at : ℕ) (old new : List ℕ) → at ≤ length old →
+    take (at + length new) (paste at old new) ≡ take at old ++ new
+paste-front at old new fits =
+    let size : length (take at old ++ new) ≡ at + length new = grind (lengths) in
+      ap (take (at + length new)) (sym (append_assoc (take at old) new (drop (at + length new) old)))
+      ∙ ap (λ n. take n ((take at old ++ new) ++ drop (at + length new) old)) (sym size)
+      ∙ take_left (take at old ++ new) (drop (at + length new) old)
+
+-- The bytes after the packets go to the start of the buffer.
+kept-tail : (buf tail : List ℕ) → length tail ≤ length buf → take (length tail) (paste 0 buf tail) ≡ tail
+kept-tail buf tail fits =
+    let e : length tail ≡ 0 + length tail = omega in
+    ap (λ n. take n (paste 0 buf tail)) e ∙ paste-front 0 buf tail omega
+
+pub append-fits : (s buf piece newbuf : List ℕ) (k0 kept : ℕ)
+    → length buf ≡ 32
+    → kept ≡ k0 % 32
+    → length piece < 32 - kept
+    → newbuf ≡ paste kept buf piece
+    → held s (take ((kept + length piece) % 32) newbuf) ≡ write piece (held s (take (k0 % 32) buf))
+unfolding hash
+append-fits s buf piece newbuf k0 kept size is_kept few is_new =
+    let r0 : List ℕ = take (k0 % 32) buf in
+    let rk : r0 ≡ take kept buf = ap (λ n. take n buf) (sym is_kept) in
+    let all : List ℕ = r0 ++ piece in
+    let sz : length all ≡ kept + length piece =
+      length-append r0 piece ∙ ap (λ m. m + length piece) (ap length rk ∙ length-take_of_le kept buf (omega (size, is_kept))) in
+    let none : length all / 32 ≡ 0 = omega (sz, few, is_kept) in
+    let value : s ≡ hash s all (length all / 32) = ap (hash s all) (sym none) in
+    let whole : (kept + length piece) % 32 ≡ kept + length piece = omega (few, is_kept) in
+    let start : 0 ≡ 32 * (length all / 32) = omega none in
+    let rest : take ((kept + length piece) % 32) newbuf ≡ drop (32 * (length all / 32)) all =
+      ap (λ n. take n newbuf) whole ∙ ap (take (kept + length piece)) is_new
+      ∙ paste-front kept buf piece (omega (size, is_kept)) ∙ ap (λ l. l ++ piece) (sym rk)
+      ∙ ap (λ n. drop n all) start in
+    λ i. held (value i) (rest i)
+
+pub append-whole : (s s2 buf piece tail newbuf : List ℕ) (k0 count : ℕ)
+    → length buf ≡ 32
+    → k0 % 32 ≡ 0
+    → count ≡ length piece / 32
+    → s2 ≡ hash s piece count
+    → tail ≡ drop (32 * count) piece
+    → newbuf ≡ paste 0 buf tail
+    → held s2 (take (length tail % 32) newbuf) ≡ write piece (held s (take (k0 % 32) buf))
+append-whole s s2 buf piece tail newbuf k0 count size empty is_count is_s2 is_tail is_new =
+    let alle : take (k0 % 32) buf ++ piece ≡ piece = ap (λ n. take n buf ++ piece) empty in
+    let tsz : length tail ≡ length piece % 32 = ap length is_tail ∙ length-drop (32 * count) piece ∙ omega is_count in
+    let value : s2 ≡ hash s (take (k0 % 32) buf ++ piece) (length (take (k0 % 32) buf ++ piece) / 32) =
+      is_s2 ∙ ap (hash s piece) is_count ∙ ap (λ l. hash s l (length l / 32)) (sym alle) in
+    let small : length tail % 32 ≡ length tail = omega tsz in
+    let rest : take (length tail % 32) newbuf
+        ≡ drop (32 * (length (take (k0 % 32) buf ++ piece) / 32)) (take (k0 % 32) buf ++ piece) =
+      ap (λ n. take n newbuf) small ∙ ap (take (length tail)) is_new ∙ kept-tail buf tail (omega (tsz, size))
+      ∙ is_tail ∙ ap (λ c. drop (32 * c) piece) is_count ∙ ap (λ l. drop (32 * (length l / 32)) l) (sym alle) in
+    λ i. held (value i) (rest i)
+
+pub append-filled : (s s1 s2 buf piece first others buf1 tail buf2 : List ℕ) (k0 kept count : ℕ)
+    → length buf ≡ 32
+    → kept ≡ k0 % 32
+    → 32 - kept ≤ length piece
+    → first ≡ take (32 - kept) piece
+    → others ≡ drop (32 - kept) piece
+    → buf1 ≡ paste kept buf first
+    → s1 ≡ hash s buf1 1
+    → count ≡ length others / 32
+    → s2 ≡ hash s1 others count
+    → tail ≡ drop (32 * count) others
+    → buf2 ≡ paste 0 buf1 tail
+    → held s2 (take (length tail % 32) buf2) ≡ write piece (held s (take (k0 % 32) buf))
+append-filled s s1 s2 buf piece first others buf1 tail buf2 k0 kept count size is_kept long is_first is_others
+    is_buf1 is_s1 is_count is_s2 is_tail is_buf2 =
+    let r0 : List ℕ = take (k0 % 32) buf in
+    let rk : r0 ≡ take kept buf = ap (λ n. take n buf) (sym is_kept) in
+    let all : List ℕ = r0 ++ piece in
+    let r0size : length r0 ≡ kept = ap length rk ∙ length-take_of_le kept buf (omega (size, is_kept)) in
+    let fsize : length first ≡ 32 - kept = ap length is_first ∙ length-take_of_le (32 - kept) piece long in
+    let osize : length others ≡ length piece - (32 - kept) = ap length is_others ∙ length-drop (32 - kept) piece in
+    let sz : length all ≡ kept + length piece = length-append r0 piece ∙ ap (λ m. m + length piece) r0size in
+    let K : length all / 32 ≡ 1 + count = omega (sz, osize, is_count, is_kept, long) in
+    let head_all : take 32 all ≡ take kept buf ++ first =
+      take-append 32 r0 piece ∙ ap (λ l. l ++ take (32 - length r0) piece) (take_of_length-le r0 {i = 32} (omega r0size))
+      ∙ ap (λ l. l ++ take (32 - length r0) piece) rk ∙ ap (λ n. take kept buf ++ take (32 - n) piece) r0size
+      ∙ ap (λ l. take kept buf ++ l) (sym is_first) in
+    let e32 : 32 ≡ kept + length first = omega (fsize, is_kept) in
+    let head_buf : take 32 buf1 ≡ take kept buf ++ first =
+      ap (take 32) is_buf1 ∙ ap (λ n. take n (paste kept buf first)) e32 ∙ paste-front kept buf first (omega (size, is_kept)) in
+    let h1 : hash s all 1 ≡ s1 =
+      sym (hash-take s all 1) ∙ ap (λ l. hash s l 1) (head_all ∙ sym head_buf) ∙ hash-take s buf1 1 ∙ sym is_s1 in
+    let dall : drop 32 all ≡ others =
+      drop-append 32 r0 piece ∙ ap (λ l. l ++ drop (32 - length r0) piece) (drop_of_length-le r0 {i = 32} (omega r0size))
+      ∙ ap (λ n. drop (32 - n) piece) r0size ∙ sym is_others in
+    let value : s2 ≡ hash s all (length all / 32) =
+      is_s2 ∙ ap (λ t. hash t others count) (sym h1) ∙ ap (λ l. hash (hash s all 1) l count) (sym dall)
+      ∙ sym (hash-after s all 1 count) ∙ ap (hash s all) (sym K) in
+    let tsz : length tail ≡ length others % 32 = ap length is_tail ∙ length-drop (32 * count) others ∙ omega is_count in
+    let b1size : length buf1 ≡ 32 = ap length is_buf1 ∙ grind (lengths, size, fsize, is_kept) in
+    let small : length tail % 32 ≡ length tail = omega tsz in
+    let jumps : 32 + 32 * count ≡ 32 * (length all / 32) = omega K in
+    let rest : take (length tail % 32) buf2 ≡ drop (32 * (length all / 32)) all =
+      ap (λ n. take n buf2) small ∙ ap (take (length tail)) is_buf2 ∙ kept-tail buf1 tail (omega (tsz, b1size))
+      ∙ is_tail ∙ ap (drop (32 * count)) (sym dall) ∙ drop-drop (32 * count) 32 all ∙ ap (λ m. drop m all) jumps in
+    λ i. held (value i) (rest i)

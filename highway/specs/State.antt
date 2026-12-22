@@ -1,0 +1,96 @@
+-- Copyright 2026 The highway-rattle Authors
+-- Copyright 2026 The siphasher-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What a hasher holds between two pieces of a message, and what a write makes of that. `Lemmas.antt` proves that a
+-- new hasher that gets a message in any number of pieces holds what it holds after the whole message at once.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Traits.Hash use Digest, State
+from Rattle.highway.specs.Highway use close, hash, out128, out256, out64, permute, start
+from native.Bool use eqb
+from native.List use drop, length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+
+-- The 16 words of the state after the packets so far, and the bytes after them
+pub record Hasher : Type 0 where
+  pub value : List ℕ
+  pub rest : List ℕ
+
+abbrev pub held : (value rest : List ℕ) → Hasher
+held value rest = record { value = value; rest = rest }
+
+-- A new hasher with this key of four words
+abbrev pub begin : (key : List ℕ) → Hasher
+begin key = record { value = start key; rest = [] }
+
+-- A write: the bytes go after those that the hasher kept, and the whole packets go through the state.
+abbrev pub write : (bytes : List ℕ) (it : Hasher) → Hasher
+write bytes it =
+    let all = it.rest ++ bytes in
+    record { value = hash it.value all (length all / 32); rest = drop (32 * (length all / 32)) all }
+
+-- The state after the last bytes, and the three digests
+abbrev pub closed : Hasher → List ℕ
+closed it = close it.value it.rest
+
+abbrev pub finalize64 : Hasher → ℕ
+finalize64 it = out64 (permute 4 (closed it))
+
+abbrev pub finalize128 : Hasher → List ℕ
+finalize128 it = out128 (permute 6 (closed it))
+
+abbrev pub finalize256 : Hasher → List ℕ
+finalize256 it = out256 (permute 10 (closed it))
+
+-- The hashes of a whole message
+abbrev pub hash64 : (key message : List ℕ) → ℕ
+hash64 key message = finalize64 (write message (begin key))
+
+abbrev pub hash128 : (key message : List ℕ) → List ℕ
+hash128 key message = finalize128 (write message (begin key))
+
+abbrev pub hash256 : (key message : List ℕ) → List ℕ
+hash256 key message = finalize256 (write message (begin key))
+
+-- ---- For the standard library
+--
+-- Its contracts see a hasher as one number and what a write makes of that. So `pack` makes one number of all that a
+-- hasher holds. How it does so matters to nobody: `unpack` gets it back, as `unpack-pack` in `Lemmas.antt` says.
+
+unfoldable pub pair : (a b : ℕ) → ℕ
+pair a b = 2 ^ a * (2 * b + 1)
+
+-- How often 2 divides a number, up to a limit
+unfoldable pub halvings : (limit n : ℕ) → ℕ
+halvings zero _ = 0
+halvings (suc limit) n = cond (eqb (n % 2) 1) 0 (suc (halvings limit (n / 2)))
+
+unfoldable pub first : ℕ → ℕ
+first n = halvings n n
+
+unfoldable pub second : ℕ → ℕ
+second n = n / 2 ^ first n / 2
+
+unfoldable pub pack_list : List ℕ → ℕ
+pack_list [] = 0
+pack_list (x ∷ xs) = suc (pair x (pack_list xs))
+
+-- At most `fuel` items
+unfoldable pub unpack_list : (fuel n : ℕ) → List ℕ
+unpack_list zero _ = []
+unpack_list (suc fuel) n = cond (eqb n 0) [] (first (n - 1) ∷ unpack_list fuel (second (n - 1)))
+
+unfoldable pub pack : Hasher → ℕ
+pack it = pair (pack_list it.value) (pack_list it.rest)
+
+unfoldable pub unpack : ℕ → Hasher
+unpack n = record { value = unpack_list (first n) (first n); rest = unpack_list (second n) (second n) }
+
+abbrev pub state : Hasher → State
+state it = record { word = pack it; step = λ bytes word. pack (write bytes (unpack word)) }
+
+abbrev pub digest : Digest
+digest it = some (finalize64 (unpack it.word))

@@ -1,0 +1,12 @@
+-- Copyright 2026 The highway-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- `Highway` is the hash. `State` says what a hasher holds, and what a write makes of that. `Lemmas` proves that a
+-- message in pieces gives the hash of the whole message.
+
+pub mod Highway
+pub mod Lemmas
+pub mod State
+pub from Highway use *
+pub from Lemmas use *
+pub from State use *

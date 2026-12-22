@@ -1,0 +1,15 @@
+// Copyright 2026 The highway-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! HighwayHash, as Google's portable reference code computes it, with the interface of the Rust crate `highway`.
+//!
+//! The proofs say that each function gives the hash of the definition. They say nothing of how long it takes, and
+//! nothing of how hard it is to find two messages with the same hash.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod hasher;
+mod words;
+
+pub use hasher::{HighwayBuildHasher, HighwayHasher, Key};

@@ -1,0 +1,12 @@
+{
+  "name": "highway-rattle",
+  "version": "0.1.0",
+  "description": "Use highway-rattle, the keyed hash HighwayHash (the crate highway 1.3.0) with proofs, for Rattle: 64, 128 and 256-bit hashes of byte strings, and a hasher for the standard library.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/highway-rattle",
+  "repository": "https://github.com/jiayaoqijia/highway-rattle"
+}

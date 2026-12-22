@@ -1,0 +1,243 @@
+// Copyright 2026 The highway-rattle Authors
+// Copyright 2026 The sm3-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The hasher, which takes a message in pieces, its key, and the builder for maps.
+
+use crate::words::{packets, permute, put, reduce, remainder};
+use std::hash::{BuildHasher, Hasher};
+use std::marker::Model;
+
+ghost { from Rattle.core.specs.Traits.Clone use Equal, always };
+
+/// A key of four words. A contract sees it as the list of the four.
+#[derive(Clone, Copy, Default)]
+pub struct Key(pub [u64; 4]);
+
+impl Model for Key {
+    ghost Value = { List ℕ };
+    ghost Key = { λ words. words };
+}
+
+/// A message that is being hashed. A contract sees it as `specs.Hasher`: the state after the packets so far, and the
+/// bytes after them.
+#[derive(Drop)]
+pub struct HighwayHasher {
+    s: [u64; 16],
+    buffer: [u8; 32],
+    /// How many bytes of the buffer are used, modulo 32
+    kept: usize,
+}
+
+impl Model for HighwayHasher {
+    ghost Value = { specs.Hasher };
+    ghost HighwayHasher = { λ s buffer kept. specs.held s (take (kept % 32) buffer) };
+}
+
+impl HighwayHasher {
+    /// A hasher with this key.
+    #[inline]
+    pub fn new(key: Key) -> HighwayHasher
+        ensures { result ≡ specs.begin key }
+    {
+        let k = key.0;
+        HighwayHasher {
+            s: [
+                0xdbe6_d5d5_fe4c_ce2f ^ k[0],
+                0xa409_3822_299f_31d0 ^ k[1],
+                0x1319_8a2e_0370_7344 ^ k[2],
+                0x243f_6a88_85a3_08d3 ^ k[3],
+                0x3bd3_9e10_cb0e_f593 ^ k[0].rotate_left(32),
+                0xc0ac_f169_b5f1_8a8c ^ k[1].rotate_left(32),
+                0xbe54_66cf_34e9_0c6c ^ k[2].rotate_left(32),
+                0x4528_21e6_38d0_1377 ^ k[3].rotate_left(32),
+                0xdbe6_d5d5_fe4c_ce2f,
+                0xa409_3822_299f_31d0,
+                0x1319_8a2e_0370_7344,
+                0x243f_6a88_85a3_08d3,
+                0x3bd3_9e10_cb0e_f593,
+                0xc0ac_f169_b5f1_8a8c,
+                0xbe54_66cf_34e9_0c6c,
+                0x4528_21e6_38d0_1377,
+            ],
+            buffer: [0; 32],
+            kept: 0,
+        }
+    }
+
+    /// Adds these bytes at the end of the message.
+    #[inline]
+    pub fn append(&mut self, data: &[u8])
+        ensures { self.new ≡ specs.write data.now self.old }
+    {
+        let kept = self.kept % 32;
+        if data.len() < 32 - kept {
+            put(&mut self.buffer, kept, data);
+            self.kept = kept + data.len();
+            return;
+        }
+        let mut rest = data;
+        if kept != 0 {
+            let (first, others) = data.split_at(32 - kept);
+            put(&mut self.buffer, kept, first);
+            packets(&mut self.s, &self.buffer, 1);
+            rest = others;
+        }
+        let count = rest.len() / 32;
+        packets(&mut self.s, rest, count);
+        let tail = rest.split_at(32 * count).1;
+        put(&mut self.buffer, 0, tail);
+        self.kept = tail.len();
+    }
+
+    /// The state after the last bytes.
+    #[inline]
+    fn closed(&self) -> [u64; 16]
+        ensures { result ≡ specs.closed self.now }
+    {
+        let kept = self.kept % 32;
+        let mut s = self.s;
+        if kept != 0 {
+            remainder(&mut s, self.buffer.split_at(kept).0);
+        }
+        s
+    }
+
+    /// The hash of 64 bits.
+    #[inline]
+    pub fn finalize64(self) -> u64
+        ensures { result ≡ specs.finalize64 self }
+    {
+        let mut s = self.closed();
+        permute(&mut s, 4);
+        s[0].wrapping_add(s[4]).wrapping_add(s[8]).wrapping_add(s[12])
+    }
+
+    /// The hash of 128 bits, as two words, the lower first.
+    #[inline]
+    pub fn finalize128(self) -> [u64; 2]
+        ensures { result ≡ specs.finalize128 self }
+    {
+        let mut s = self.closed();
+        permute(&mut s, 6);
+        [
+            s[0].wrapping_add(s[8]).wrapping_add(s[6]).wrapping_add(s[14]),
+            s[1].wrapping_add(s[9]).wrapping_add(s[7]).wrapping_add(s[15]),
+        ]
+    }
+
+    /// The hash of 256 bits, as four words, the lowest first.
+    #[inline]
+    pub fn finalize256(self) -> [u64; 4]
+        ensures { result ≡ specs.finalize256 self }
+    {
+        let mut s = self.closed();
+        permute(&mut s, 10);
+        let low = reduce(
+            s[5].wrapping_add(s[13]),
+            s[4].wrapping_add(s[12]),
+            s[1].wrapping_add(s[9]),
+            s[0].wrapping_add(s[8]),
+        );
+        let high = reduce(
+            s[7].wrapping_add(s[15]),
+            s[6].wrapping_add(s[14]),
+            s[3].wrapping_add(s[11]),
+            s[2].wrapping_add(s[10]),
+        );
+        [low[0], low[1], high[0], high[1]]
+    }
+
+    /// Adds `data` and gives the hash of 64 bits.
+    #[inline]
+    pub fn hash64(mut self, data: &[u8]) -> u64
+        ensures { result ≡ specs.finalize64 (specs.write data.now self) }
+    {
+        self.append(data);
+        self.finalize64()
+    }
+
+    /// Adds `data` and gives the hash of 128 bits.
+    #[inline]
+    pub fn hash128(mut self, data: &[u8]) -> [u64; 2]
+        ensures { result ≡ specs.finalize128 (specs.write data.now self) }
+    {
+        self.append(data);
+        self.finalize128()
+    }
+
+    /// Adds `data` and gives the hash of 256 bits.
+    #[inline]
+    pub fn hash256(mut self, data: &[u8]) -> [u64; 4]
+        ensures { result ≡ specs.finalize256 (specs.write data.now self) }
+    {
+        self.append(data);
+        self.finalize256()
+    }
+}
+
+impl Clone for HighwayHasher {
+    ghost is_clone = { Equal };
+    ghost exact = { always };
+
+    #[inline]
+    fn clone(&self) -> HighwayHasher {
+        HighwayHasher { s: self.s, buffer: self.buffer, kept: self.kept }
+    }
+}
+
+impl Default for HighwayHasher {
+    ghost is_default = { λ it. it ≡ specs.begin [ 0, 0, 0, 0 ] };
+
+    #[inline]
+    fn default() -> HighwayHasher {
+        HighwayHasher::new(Key([0; 4]))
+    }
+}
+
+/// `std::hash::Hasher` sees the hasher as `specs.state`, and so its contracts say what each write and `finish` give.
+/// `finish` is the hash of 64 bits, and the hasher can go on.
+impl Hasher for HighwayHasher {
+    ghost state = { specs.state };
+    ghost digest = { specs.digest };
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.clone().finalize64()
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        self.append(bytes);
+    }
+}
+
+/// Makes hashers with one key, for maps.
+#[derive(Clone, Copy, Default)]
+pub struct HighwayBuildHasher {
+    key: Key,
+}
+
+impl Model for HighwayBuildHasher {
+    ghost Value = { List ℕ };
+    ghost HighwayBuildHasher = { λ key. key };
+}
+
+impl HighwayBuildHasher {
+    /// A builder whose hashers have this key.
+    #[inline]
+    pub fn new(key: Key) -> HighwayBuildHasher
+        ensures { result ≡ key }
+    {
+        HighwayBuildHasher { key }
+    }
+}
+
+impl BuildHasher for HighwayBuildHasher {
+    type Hasher = HighwayHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> HighwayHasher {
+        HighwayHasher::new(self.key)
+    }
+}

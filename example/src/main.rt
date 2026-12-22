@@ -1,0 +1,56 @@
+// Copyright 2026 The sm3-rattle Authors
+// Copyright 2026 The highway-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Checksums of records with HighwayHash, and proves of what.
+
+#![targets("x86_64-linux")]
+
+use highway::{HighwayHasher, Key};
+
+ghost { from Rattle.highway.specs use hash64, hash256 };
+
+/// The checksum of a record of two fields, written one after the other: it is that of both fields as one message.
+#[total]
+pub fn record_sum(key: Key, name: &[u8], value: &[u8]) -> u64
+    ensures { result ≡ hash64 key (name.now ++ value.now) }
+{
+    let mut hasher = HighwayHasher::new(key);
+    hasher.append(name);
+    hasher.append(value);
+    hasher.finalize64()
+}
+
+/// A long checksum of a file's bytes
+#[total]
+pub fn file_sum(key: Key, bytes: &[u8]) -> [u64; 4]
+    ensures { result ≡ hash256 key bytes.now }
+{
+    HighwayHasher::new(key).hash256(bytes)
+}
+
+/// Prints words in hexadecimal.
+#[unconfined]
+fn show(what: &str, words: &[u64]) {
+    print!("{}:", what);
+    for word in words {
+        print!(" {:016x}", word);
+    }
+    println!();
+}
+
+#[unconfined]
+fn main() {
+    let key = Key([1, 2, 3, 4]);
+    show("64 bits of [255]", &[HighwayHasher::new(key).hash64(&[255])]);
+    show("record", &[record_sum(key, b"lamp", b"desk")]);
+    show("file", &file_sum(key, b"lampdesk"));
+    assert!(record_sum(key, b"lamp", b"desk") == HighwayHasher::new(key).hash64(b"lampdesk"));
+    assert!(record_sum(key, b"lamp", b"desk") != record_sum(key, b"lam", b"desk"));
+
+    // The example at the top of README.md
+    assert!(HighwayHasher::new(key).hash64(&[255]) == 0x7858_f24d_2d79_b2b2);
+    let mut hasher = HighwayHasher::new(key);
+    hasher.append(&[255]);
+    assert!(hasher.finalize128() == [0xbb00_7d24_62e7_7f3c, 0x2245_08f9_16b3_991f]);
+}
